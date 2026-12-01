@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import core
+import rx_compare
 import schedule
 import store
 from shared import closing, ledger, names
@@ -28,8 +29,9 @@ def default_month(today):
     return months[-1]
 
 
-class Api:
+class Api(rx_compare.RxApi):
     def __init__(self):
+        self._rx_init()              # '통계 비교' 탭
         self._window = None
         self._cur = None             # 화면에 열려 있는 (연, 월) — 끌어다 놓은 파일의 달을 정할 때 쓴다
 
@@ -321,6 +323,12 @@ def _bind_drop(window, api):
         if not paths:
             js("onWorkFileDropped", dict(ok=False, error="파일 위치를 알 수 없습니다. 위쪽 버튼으로 직접 선택해 주세요."))
             return
+        if api._rx_on:                   # 통계 비교 탭: 그림은 캡처, 처방데이터 엑셀은 rawdata. 그 밖의 파일은 아래대로
+            mine = [p for p in paths if Path(p).suffix.lower() in rx_compare.IMAGE_SUFFIXES or rx_compare.is_raw(p)]
+            if mine:
+                js("onRxStart")
+                js("onRxResult", api.rx_drop(mine))
+                paths = [p for p in paths if p not in mine]
         for p in sorted(paths, key=lambda p: Path(p).suffix.lower() != ".xlsx"):      # 엑셀을 먼저(이미지를 읽을 때 새 작업 엑셀을 쓰도록)
             kind = classify_drop(p)
             if kind == "excel":

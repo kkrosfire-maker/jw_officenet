@@ -9,6 +9,7 @@ pyinstaller --noconfirm --onefile --windowed --name 정산알림 ^
     --add-data "..\work_photo_rename\tessdata;tessdata" ^
     --collect-all webview ^
     --paths "..\work_photo_rename" --hidden-import ledger --hidden-import rxmonth ^
+    --paths "..\work_rx_rawdata_converter" --hidden-import capture --hidden-import compare --hidden-import managers --hidden-import reader ^
     --exclude-module torch --exclude-module torchvision --exclude-module scipy ^
     --exclude-module pandas --exclude-module matplotlib --exclude-module sklearn ^
     --exclude-module IPython --exclude-module numba --exclude-module sympy --exclude-module tensorflow ^

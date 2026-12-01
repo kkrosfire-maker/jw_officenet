@@ -15,4 +15,8 @@
 - **store** — 월별 마감일정·이름 규칙·마감표 이미지 보관.
 - **shared** — `work_photo_rename` 의 ledger(장부)·closing(마감폴더)·names 를 가져오는 곳.
 - **deadline_ocr / title_render** — 마감표 이미지 읽기 / 제목 바꿔 내보내기.
+- **rx_compare** — '통계 비교' 탭. `../work_rx_rawdata_converter` 의 capture·compare·managers·reader 를 잇기만 한다
+  (읽기·비교 규칙은 그쪽에만). 넣은 캡처는 창이 열린 동안만 기억, rawdata·담당자 파일 위치는 `compare.json`.
+  창에 놓은 그림은 이 탭이 열려 있을 때만 캡처로 받고, 다른 탭에서는 마감표로 읽는다.
+  그쪽을 고치면 두 폴더의 시험을 돌리고 exe 를 다시 만든다(build.bat 의 --paths).
 - 시험: `python -m unittest discover -s tests -t .` (실제 폴더를 보지 않도록 `JW_CLOSE_ROOT`·`SETTLEMENT_CHECKER_DIR` 를 임시 폴더로)

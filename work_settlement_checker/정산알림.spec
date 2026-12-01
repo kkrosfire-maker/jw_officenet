@@ -3,14 +3,14 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [('ui.html', '.'), ('app.ico', '.'), ('../work_photo_rename/tessdata', 'tessdata')]
 binaries = []
-hiddenimports = ['ledger', 'rxmonth']
+hiddenimports = ['ledger', 'rxmonth', 'capture', 'compare', 'managers', 'reader']
 tmp_ret = collect_all('webview')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
     ['run.pyw'],
-    pathex=['../work_photo_rename'],
+    pathex=['../work_photo_rename', '../work_rx_rawdata_converter'],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

@@ -172,6 +172,32 @@ table{border-collapse:collapse;width:100%}
 .rule table{table-layout:fixed} .rule td.mid{width:110px;color:var(--sub);text-align:center} .rule td.act{width:76px;text-align:right}
 .rule input{width:100%;font:inherit;padding:5px 12px;border:1px solid var(--line);border-radius:99px}
 td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+
+/* 통계 비교 */
+body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 놓으세요"}
+.rx{flex:none}
+.rx .card h3 small{font-weight:600;color:var(--sub);font-size:12px;margin-left:8px}
+.rx .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rx .sub{color:var(--sub);font-size:12px}
+.rx .dropbox{border:2px dashed var(--g3);border-radius:12px;background:var(--brand-soft);padding:18px;text-align:center;margin-bottom:10px;color:var(--brand);font-weight:700}
+.rx .dropbox .row{justify-content:center;margin-top:10px}
+.rx .cap{background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:2px 4px 2px 12px;font-size:12px;display:inline-flex;gap:6px;align-items:center}
+.rx .cap button{padding:0 8px;border:none;background:none}
+.rx .alert{margin:0 0 12px}
+.rx ul{margin:6px 0 0;padding-left:20px}
+.rx img.snip{height:34px;image-rendering:pixelated;border:1px solid var(--line);vertical-align:middle}
+.rx input{font:inherit;padding:5px 10px;border:1px solid var(--line);border-radius:99px}
+.rx td.num,.rx th.num{text-align:right;white-space:nowrap}
+.rx td.flow{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+.rx td.flow span{display:inline-block;min-width:38px;text-align:right}
+.rx td.flow span.z{color:#b6c0ba}
+.rx .maker{color:var(--sub);font-size:12px}
+.rx .big{font-size:24px;font-weight:800;color:var(--brand)}
+.rx .up{color:var(--late);font-weight:700} .rx .down{color:var(--blue);font-weight:700}
+.rx tr.alertrow td{background:var(--late-soft)}
+.rx .check{border-color:var(--late);border-width:2px}
+.rx .tag{background:var(--brand-soft);color:var(--brand);border-radius:4px;padding:0 5px;font-size:12px;white-space:nowrap}
+.rx summary{cursor:pointer;font-weight:700}
 </style>
 </head>
 <body>
@@ -244,7 +270,7 @@ function renderHead() {
   const chip = (scope, cls, text) => `<span class="chip ${cls} ${cur === scope ? "on" : ""}" data-chip="${scope}">${text}</span>`;
   $("#chips").innerHTML = S.has_deadlines && !preview() ? chip("pending", s.pending ? "today" : "ok", `미처리 ${s.pending}`) + chip("all", "mid", `이번 달 ${s.total}건`) + chip("done", "ok", `완료 ${s.done}`) : "";
   const need = v.unlinked.filter(u => u.garbled).length + v.missing.filter(m => m.pending).length;
-  $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")]]
+  $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")], ["rx", "통계 비교"]]
     .map(([k, t]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("");
 }
 
@@ -463,6 +489,10 @@ function fixHtml() {
 /* ---------- 전체 ---------- */
 function render() {
   renderHead();
+  document.body.classList.toggle("rx", tab === "rx");
+  if (tab === "rx") {                                    // 통계 비교는 마감표·작업 엑셀과 따로 움직인다
+    $("#main").innerHTML = rxHtml(); $("#body").classList.remove("open"); $("#side").innerHTML = ""; return;
+  }
   let html = "";
   if (S.error) html += `<div class="alert">${esc(S.error)} <button onclick="pickFile()">엑셀 직접 선택</button> <span style="color:var(--sub)">또는 엑셀 파일을 이 창에 끌어다 놓으세요</span></div>`;
   if (!S.has_deadlines) html += `<div class="alert info">${S.year}년 ${S.month}월 마감표가 아직 없습니다. 위의 <b>마감표 이미지 불러오기</b>를 누르거나, 이미지를 이 창에 끌어다 놓으세요.</div>`;
@@ -489,7 +519,7 @@ document.addEventListener("click", e => {
   if (t.dataset.carry) { e.preventDefault(); carryOver(S.view.items[+t.dataset.carry]); return; }
   if (t.dataset.img) { e.preventDefault(); e.stopPropagation(); exportImage(t.dataset.img); return; }
   if (t.dataset.chip) { const same = F && !F.date && !F.manager && F.scope === t.dataset.chip; if (same) F = null; else F = {scope: t.dataset.chip, date: null, manager: null}; render(); }
-  else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
+  else if (t.dataset.tab) { tab = t.dataset.tab; render(); call("rx_active", tab === "rx"); if (tab === "rx") rxAct("rx_state"); }
   else if (t.dataset.calby) { calBy = t.dataset.calby; try { localStorage.setItem("calBy", calBy); } catch (x) {} render(); }
   else if (t.dataset.day) { openPanel({date: t.dataset.day, manager: mgr || null}); }
   else if (t.dataset.scope) { F.scope = t.dataset.scope; render(); }
@@ -578,7 +608,7 @@ document.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault()
 document.addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
 document.addEventListener("drop", e => { if (hasFiles(e)) { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); } });
 $("#month").onchange = e => { const [y, m] = e.target.value.split("-").map(Number); F = null; load(y, m); };
-$("#btnRefresh").onclick = () => load(S.year, S.month);
+$("#btnRefresh").onclick = () => { load(S.year, S.month); if (tab === "rx") rxAct("rx_state"); };
 $("#btnImport").onclick = async () => {
   if (busy) return; busy = true; const b = $("#btnImport"); b.textContent = "읽는 중… (약 10초)"; b.disabled = true;
   try {
@@ -587,6 +617,119 @@ $("#btnImport").onclick = async () => {
     else if (r && r.error) alert("마감표를 읽지 못했습니다: " + r.error);
   } finally { busy = false; b.textContent = "마감표 이미지 불러오기"; b.disabled = false; }
 };
+
+/* ---------- 통계 비교 (입력 화면 캡처 ↔ 과거 처방) ---------- */
+let RX = null, rxBusy = false;
+const rxOpen = new Set();                               // 펼쳐 둔 접기 목록
+const won = v => v == null ? "?" : Math.round(v).toLocaleString("ko-KR");
+const num = v => v == null ? "?" : v.toLocaleString("ko-KR", {maximumFractionDigits: 2});
+function delta(before, after) {
+  const d = Math.round(after - before), p = before ? ` (${d >= 0 ? "+" : ""}${Math.round(d / before * 100)}%)` : "";
+  return `<span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${won(d)}원${p}</span>`;
+}
+function onRxStart() { document.body.classList.remove("dragging"); if (tab === "rx") toast("캡처를 읽는 중입니다…", 20000); }
+async function onRxResult(r) {                           // 붙여넣기·끌어다 놓기·버튼의 공통 결과 (파이썬이 직접 부르기도 한다)
+  document.body.classList.remove("dragging"); $("#toast").style.display = "none";
+  if (!r) return;
+  if (r.state) RX = r.state;
+  if (tab === "rx") render();
+  if (r.cancelled) return;
+  if (r.different) {
+    if (confirm(`${r.error}\n\n지금 넣은 것을 지우고 새 캡처로 시작할까요?`)) { RX = (await call("rx_replace")).state; render(); }
+  } else if (r.error) toast(r.error, 9000);
+  else if (r.duplicate) toast("이미 넣은 캡처입니다");
+}
+async function rxAct(name, ...args) {
+  if (rxBusy) return; rxBusy = true;
+  const slow = setTimeout(() => toast("읽는 중입니다…", 20000), 400);
+  try { const r = await call(name, ...args); clearTimeout(slow); await onRxResult(r); }
+  catch (e) { toast(`처리하지 못했습니다: ${e}`, 9000); }
+  finally { clearTimeout(slow); rxBusy = false; }
+}
+const productCells = (i, images) => `<td>${i.product ? esc(i.product) : `${images && images[i.code] ? `<img class="snip" alt="" src="${images[i.code]}"> ` : ""}<span class="sub">${esc(i.code)} (rawdata에 없음)</span>`}${i.settle_manager ? ` <span class="tag">${esc(i.settle_manager)}</span>` : ""}</td><td class="maker">${esc(i.maker)}</td>`;
+const rxTable = (head, rows) => rows.length ? `<table><tr>${head}</tr>${rows.join("")}</table>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+const rxFold = (key, title, body) => `<details data-fold="${key}" ${rxOpen.has(key) ? "open" : ""}><summary>${title}</summary>${body}</details>`;
+function rxInputHtml() {
+  const file = (kind, label, f) => `<span class="sub">${label}: <b title="${esc(f ? f.path : "")}">${f ? esc(f.name) : "못 찾음"}</b></span> <button data-rxfile="${kind}">바꾸기</button>`;
+  const caps = RX.captures.map((c, i) => `<span class="cap">${esc(c.name)} · ${c.first}~${c.last}번<button data-rxremove="${i}" title="이 캡처 빼기">✕</button></span>`).join("");
+  return `<div class="card"><div class="dropbox">입력 화면을 캡처해서 <b>Ctrl+V</b> 로 붙여넣거나, 캡처 파일을 이 창에 끌어다 놓으세요
+      <div class="row"><button class="primary" data-rxdo="rx_paste">붙여넣기</button><button data-rxdo="rx_pick_captures">파일 선택</button>${caps ? `<button data-rxdo="rx_reset">처음부터 (다음 병원)</button>` : ""}</div>
+      <div class="sub">창 전체를 찍으면 처방월까지 읽습니다. 긴 표는 여러 장 넣으세요. 마우스는 숫자 밖에 두세요.</div></div>
+    ${caps ? `<div class="row" style="margin-bottom:8px">${caps}</div>` : ""}
+    <div class="row">${file("raw", "rawdata", RX.raw)}<span style="width:12px"></span>${file("master", "담당자 파일", RX.master)}</div></div>`;
+}
+function rxTableHtml() {
+  const t = RX.table, h = RX.hospital;
+  let out = "";
+  if (h) {
+    const cand = new Set(RX.candidates.map(c => c.biz));
+    const opt = (b, label) => `<option value="${esc(b)}" ${h.biz === b ? "selected" : ""}>${esc(label)}</option>`;
+    const how = !h.biz ? `<span class="up">병원을 골라 주세요</span>` : `<span class="sub">${h.chosen ? "직접 고름 · " : ""}전월수량 ${h.hits}/${h.total} 일치</span>`;
+    out += `<div class="card"><div class="row"><b>병원</b><select id="rxHospital"><option value="">자동으로 찾기</option>
+        ${RX.candidates.length ? `<optgroup label="전월수량이 맞는 곳">${RX.candidates.map(c => opt(c.biz, `${c.name} (${c.hits}/${c.total})`)).join("")}</optgroup>` : ""}
+        <optgroup label="전체">${RX.hospitals.filter(x => !cand.has(x.biz)).map(x => opt(x.biz, x.name)).join("")}</optgroup></select>${how}
+      ${t.hospital_image ? `<span class="sub">화면의 거래처명</span><img class="snip" alt="" src="${t.hospital_image}">` : ""}
+      <span style="width:12px"></span><b>처방월</b><input type="month" id="rxMonth" value="${esc(RX.month)}"><span class="sub">${esc(RX.month_from)}</span></div></div>`;
+  }
+  const state = t.verified ? `<span style="color:var(--ok)">읽기 검증 통과 ✔ (합계 일치, 빠진 칸 없음)</span>` : `<span class="up">확인 필요</span>`;
+  out += `<div class="card ${t.verified ? "" : "check"}"><h3>읽은 표 ${t.count}줄 <small>${state}</small></h3>
+    ${t.problems.length ? `<ul>${t.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    ${t.unread.length ? `<table style="margin-top:8px"><tr><th>순번</th><th>항목</th><th>제품 (화면)</th><th>못 읽은 칸</th><th>직접 입력</th></tr>${t.unread.map(u => `<tr><td>${u.seq}</td><td>${esc(u.label)}</td><td>${u.product ? `<img class="snip" alt="" src="${u.product}">` : ""}</td><td>${u.image ? `<img class="snip" alt="" src="${u.image}">` : ""}</td>
+      <td><input data-fix="${u.seq}:${u.field}" value="${u.value ?? ""}" size="12"> <button data-rxfix="${u.seq}:${u.field}">적용</button></td></tr>`).join("")}</table>` : ""}
+    ${t.changed.length ? rxFold("changed", `캡처마다 값이 다른 칸 ${t.changed.length}개 (나중에 넣은 것을 씀)`, `<ul>${t.changed.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`) : ""}</div>`;
+  return out;
+}
+function rxReportHtml() {
+  const r = RX.report, img = RX.images;
+  if (!r) return "";
+  const months = r.months.map(m => `${+m.slice(5)}월`), base = r.base ? `${+r.base.slice(5)}월` : "직전";
+  let out = RX.table.verified ? "" : `<div class="alert">캡처가 다 확인되지 않았습니다. 아래 비교(특히 '빠진 품목')가 틀릴 수 있습니다.</div>`;
+  out += `<div class="card"><h3>${esc(r.hospital)} <small>${esc(r.month)} 처방 · 담당자 ${esc(r.manager || "(없음)")}</small></h3>
+    <div class="row"><span class="big">${won(r.total)}원</span><span>${r.count}품목</span><span class="sub">${esc(r.base || "과거 없음")} ${won(r.base_total)}원 대비</span>${delta(r.base_total, r.total)}</div>
+    ${r.settle.map(([who, a, b]) => `<div class="row"><span class="tag">정산 ${esc(who)}</span><span>${won(a)} → ${won(b)}원</span>${delta(a, b)}</div>`).join("")}
+    <table style="margin-top:8px"><tr>${r.month_totals.map(([m]) => `<th class="num">${+m.slice(5)}월</th>`).join("")}<th class="num">이번</th></tr>
+      <tr>${r.month_totals.map(([, a, n]) => `<td class="num">${won(a)}<div class="sub">${n}품목</div></td>`).join("")}<td class="num"><b>${won(r.total)}</b><div class="sub">${r.count}품목</div></td></tr></table></div>`;
+  if (r.code_checks.length) out += `<div class="card check"><h3>코드 선택 확인 ${r.code_checks.length} <small>이어지던 처방이 없고, 같은 제품의 다른 코드에 단서가 있습니다</small></h3>
+    ${rxTable(`<th></th><th>품목</th><th>제조사</th><th>보험코드</th><th>내용</th>`, r.code_checks.flatMap(c => [
+      `<tr class="alertrow"><td><b>없음</b></td>${productCells(c.missing)}<td>${esc(c.missing.code)}</td><td>직전 3개월 평균 ${won(c.missing.average)}원</td></tr>`,
+      ...c.candidates.map(([i, clues]) => `<tr><td>확인</td>${productCells(i, img)}<td>${esc(i.code)}</td><td>${esc(clues.join(" / "))}</td></tr>`)]))}</div>`;
+  const items = (title, list) => `<div class="card"><h3>${title} ${list.length}</h3>${rxTable(`<th>품목</th><th>제조사</th><th class="num">수량</th><th class="num">금액</th><th>참고</th>`,
+    list.map(i => `<tr>${productCells(i, img)}<td class="num">${num(i.qty)}</td><td class="num">${won(i.amount)}</td><td class="sub">${esc(i.note)}</td></tr>`))}</div>`;
+  out += items("처음 나오는 품목", r.new_items) + items("수량이 과거 최대를 넘는 품목", r.over_max);
+  const mhead = `<th></th><th>품목</th><th>제조사</th><th>${months.length ? `수량 흐름 ${months[0]}~${months[months.length - 1]}` : "수량 흐름"}</th><th class="num">3개월 평균</th><th class="num">${base} 금액</th>`;
+  const mrow = i => `<tr class="${i.alert ? "alertrow" : ""}"><td>${i.alert ? "<b class='up'>!!</b>" : i.streak ? "<b>!</b>" : ""}</td>${productCells(i)}<td class="flow">${i.flow.map((v, k) => `<span class="${v ? "" : "z"}" title="${months[k]}">${num(v)}</span>`).join("")}</td><td class="num">${won(i.average)}</td><td class="num">${won(i.last_amount)}</td></tr>`;
+  const run = r.missing.filter(i => i.streak), rest = r.missing.filter(i => !i.streak);
+  out += `<div class="card"><h3>빠진 품목 ${r.missing.length} <small>!! 3개월 연속이고 월평균 ${won(r.alert_amount)}원 이상 · ! 3개월 연속</small></h3>
+    ${run.length ? rxTable(mhead, run.map(mrow)) : `<div style="color:var(--ok)">3개월 연속 처방 중 빠진 것은 없음 ✔</div>`}
+    ${rest.length ? rxFold("rest", `최근 4개월에 가끔 있던 품목 ${rest.length}개`, rxTable(mhead, rest.map(mrow))) : ""}</div>`;
+  out += `<div class="card"><h3>제약사별 증감 <small>${esc(r.base)} → 이번 · 제조사 기준</small></h3>${rxTable(`<th>제조사</th><th class="num">${base}</th><th class="num">이번</th><th class="num">증감</th>`,
+    r.makers.map(([n, a, b]) => `<tr><td>${esc(n)}</td><td class="num">${won(a)}</td><td class="num">${won(b)}</td><td class="num">${delta(a, b)}</td></tr>`))}</div>`;
+  if (r.warnings.length) out += `<div class="card"><h3>rawdata와 대조해 다른 것 ${r.warnings.length}</h3><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
+  if (r.notes.length) out += `<div class="card">${rxFold("notes", `참고: 최근 처방전 비고 ${r.notes.length}`, `<ul>${r.notes.map(([m, mk, n]) => `<li>${esc(m)} ${esc(mk)}: ${esc(n)}</li>`).join("")}</ul>`)}</div>`;
+  return out;
+}
+function rxHtml() {
+  if (!RX) return `<div class="empty">불러오는 중…</div>`;
+  return `<div class="rx">${rxInputHtml()}${RX.error ? `<div class="alert">${esc(RX.error)}</div>` : ""}${RX.table ? rxTableHtml() + rxReportHtml() : ""}</div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-rxdo],[data-rxfile],[data-rxremove],[data-rxfix]");
+  if (!b) return;
+  if (b.dataset.rxdo) rxAct(b.dataset.rxdo);
+  else if (b.dataset.rxfile) rxAct("rx_pick_file", b.dataset.rxfile);
+  else if (b.dataset.rxremove) rxAct("rx_remove", +b.dataset.rxremove);
+  else { const key = b.dataset.rxfix, [seq, field] = key.split(":"); rxAct("rx_fix", +seq, field, $(`[data-fix="${key}"]`).value); }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "rxHospital") rxAct("rx_choose", e.target.value);
+  else if (e.target.id === "rxMonth") rxAct("rx_month", e.target.value);
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.fix) { const [seq, field] = e.target.dataset.fix.split(":"); rxAct("rx_fix", +seq, field, e.target.value); } });
+document.addEventListener("toggle", e => { const k = e.target.dataset && e.target.dataset.fold; if (k) e.target.open ? rxOpen.add(k) : rxOpen.delete(k); }, true);
+document.addEventListener("paste", e => {                // 그림은 파이썬이 클립보드에서 직접 읽는다(점이 그대로여야 읽힌다)
+  if (tab !== "rx" || (e.target.closest && e.target.closest("input,textarea,select"))) return;
+  e.preventDefault(); rxAct("rx_paste");
+});
 
 let started = false;
 function start() {
