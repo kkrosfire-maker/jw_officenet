@@ -91,7 +91,7 @@ class Api:
         return dict(ok=True, year=year, month=month, count=len(deadlines))
 
     def export_schedule_image(self, year, month):
-        """보관해 둔 원본 마감표 이미지의 제목 '지에스파마'를 '정원유니어스(주)'로 바꿔 저장하고 클립보드에도 넣는다."""
+        """보관해 둔 원본 마감표 이미지의 제목 '지에스파마'를 '정원유니어스(주)'로 바꿔 바탕화면에 jpg로 저장한다."""
         import title_render
         src = store.source_image(year, month)
         if not src:
@@ -101,13 +101,13 @@ class Api:
         except Exception as e:
             return dict(ok=False, error=f"제목을 바꾸지 못했습니다: {e}")
         try:
-            folder = self._image_dir()
+            folder = Path(os.environ.get("SETTLEMENT_IMAGE_DIR") or Path.home() / "Desktop")
             folder.mkdir(parents=True, exist_ok=True)
-            path = folder / f"{month}월_마감표_({dt.datetime.now():%y%m%d_%H%M%S}).png"
-            im.save(path)
+            path = folder / f"{month}월_마감표_({dt.datetime.now():%y%m%d_%H%M%S}).jpg"
+            im.convert("RGB").save(path, quality=95, subsampling=0)      # 표의 작은 글자·선이 번지지 않게
         except OSError as e:
             return dict(ok=False, error=f"이미지를 저장하지 못했습니다: {e}")
-        return dict(ok=True, path=str(path), clip=self._clipboard_image(path))
+        return dict(ok=True, path=str(path))
 
     def save_image(self, data_url, name):
         """상세 패널 이미지를 바탕화면의 정산알림_이미지 폴더에 저장하고 클립보드에도 넣는다(카톡 입력창에 Ctrl+V)."""
