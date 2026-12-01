@@ -68,6 +68,7 @@ h2 .tools{margin:0 0 0 auto}
 .btn.on{background:var(--green);color:#fff}
 .card.drag{opacity:.4}
 .card.over{border-color:var(--green);box-shadow:-5px 0 0 var(--green)}
+.card.over.after{box-shadow:5px 0 0 var(--green)}
 .grid.over{outline:2px dashed var(--green);outline-offset:4px;border-radius:14px}
 .ghandle{cursor:grab;color:var(--green);font-size:18px;user-select:none;opacity:0;transition:opacity .12s}
 h2:hover .ghandle{opacity:.55}.ghandle:hover{opacity:1!important}
@@ -186,26 +187,32 @@ async function launch(p){
 let CFG, cur=null, iconVer=Date.now(); // 아이콘 주소에 붙여 이미지를 바꾼 뒤 캐시된 옛 그림이 보이지 않게 한다
 const iconUrl=p=>`assets/${p.icon}?v=${iconVer}`;
 let dragId=null, dragGroup=null;
-async function moveTo(id,beforeId,group){
+// 같은 주제 안에서 뒤쪽 카드에 놓으면 그 카드 뒤로, 그 밖에는 그 카드 앞으로 간다
+const isForward=(id,targetId)=>{
+  const l=CFG.programs,a=l.findIndex(x=>x.id===id),b=l.findIndex(x=>x.id===targetId);
+  return a>=0&&a<b&&(l[a].group||'기타')===(l[b].group||'기타');
+};
+async function moveTo(id,targetId,group){
   dragId=null;
   const list=CFG.programs, from=list.findIndex(x=>x.id===id);
-  if(from<0||id===beforeId)return;
+  if(from<0||id===targetId)return;
+  const after=targetId&&isForward(id,targetId);
   const [m]=list.splice(from,1);m.group=group;
-  const to=beforeId?list.findIndex(x=>x.id===beforeId):-1;
+  const to=targetId?list.findIndex(x=>x.id===targetId):-1;
   if(to<0){ // 그룹 맨 뒤에 붙인다
     let last=-1;list.forEach((x,i)=>{if((x.group||'기타')===group)last=i});list.splice(last+1,0,m);
-  }else list.splice(to,0,m);
+  }else list.splice(after?to+1:to,0,m);
   render();
   try{const j=await post('/api/save',{action:'reorder',order:list.map(x=>({id:x.id,group:x.group||'기타'}))});
     if(!j.ok){toast(j.error,true);load()}}
   catch(e){toast('실행기(server.py)가 꺼져 있어요',true);load()}
 }
-async function moveGroup(from,before){
+async function moveGroup(from,target){ // 끌어 온 주제가 놓은 주제의 자리를 차지한다(위로 끌면 그 앞, 아래로 끌면 그 뒤)
   dragGroup=null;
-  if(from===before)return;
-  const names=[...new Set(CFG.programs.map(x=>x.group||'기타'))].filter(n=>n!==from);
-  const at=before==null?names.length:names.indexOf(before);
-  names.splice(at<0?names.length:at,0,from);
+  const names=[...new Set(CFG.programs.map(x=>x.group||'기타'))];
+  const a=names.indexOf(from),b=names.indexOf(target);
+  if(a<0||b<0||a===b)return;
+  names.splice(a,1);names.splice(b,0,from);
   CFG.programs=names.flatMap(n=>CFG.programs.filter(x=>(x.group||'기타')===n));
   render();
   try{const j=await post('/api/save',{action:'reorder',order:CFG.programs.map(x=>({id:x.id,group:x.group||'기타'}))});
@@ -248,7 +255,7 @@ function render(){
     if(!main.children.length)s.querySelector('h2').appendChild(tools); // 첫 주제와 같은 줄에 둔다
     list.forEach(p=>{
       const b=document.createElement('button');b.className='card';
-      b.innerHTML=`${p.icon?`<img src="${iconUrl(p)}" alt="">`:'<div class="ph"></div>'}<div><b></b><span></span></div>`;
+      b.innerHTML=`${p.icon?`<img src="${iconUrl(p)}" alt="" draggable="false">`:'<div class="ph"></div>'}<div><b></b><span></span></div>`;
       if(!p.icon)b.querySelector('.ph').textContent=p.name.trim().charAt(0);
       b.querySelector('b').textContent=p.name;b.querySelector('span').textContent=p.desc||'';
       b.onclick=()=>launch(p);
@@ -260,14 +267,14 @@ function render(){
       b.draggable=true;b.dataset.id=p.id;
       b.ondragstart=e=>{dragId=p.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',p.id);setTimeout(()=>b.classList.add('drag'),0)};
       b.ondragend=()=>{dragId=null;document.querySelectorAll('.drag,.over').forEach(x=>x.classList.remove('drag','over'))};
-      b.ondragover=e=>{if(!dragId||dragId===p.id)return;e.preventDefault();e.stopPropagation();document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));b.classList.add('over')};
-      b.ondrop=e=>{e.preventDefault();e.stopPropagation();moveTo(dragId,p.id,p.group||'기타')};
+      b.ondragover=e=>{if(!dragId||dragId===p.id)return;e.preventDefault();e.stopPropagation();document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));b.classList.add('over');b.classList.toggle('after',isForward(dragId,p.id))};
+      b.ondrop=e=>{if(!dragId)return;e.preventDefault();e.stopPropagation();moveTo(dragId,p.id,p.group||'기타')}; // 주제를 끄는 중이면 그대로 주제(section)에 넘긴다
       s.querySelector('.grid').appendChild(b);
     });
     const grid=s.querySelector('.grid');
     grid.ondragover=e=>{if(dragId){e.preventDefault();grid.classList.add('over')}};
     grid.ondragleave=e=>{if(e.target===grid)grid.classList.remove('over')};
-    grid.ondrop=e=>{e.preventDefault();moveTo(dragId,null,g)};
+    grid.ondrop=e=>{if(!dragId)return;e.preventDefault();moveTo(dragId,null,g)};
     main.appendChild(s);
   });
   $('gl').innerHTML=Object.keys(groups).map(g=>`<option value="${g.replace(/"/g,'&quot;')}">`).join('');

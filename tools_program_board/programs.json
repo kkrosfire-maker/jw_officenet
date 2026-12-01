@@ -55,6 +55,72 @@
       "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_drug_search\\dist"
     },
     {
+      "id": "app3",
+      "name": "정산파일변경",
+      "desc": "수탁업체명 자동 변환",
+      "group": "통계",
+      "icon": "icons/app3.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_vendor_name_converter\\수탁업체명자동변환프로그램\\수탁업체명자동변환프로그램.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_vendor_name_converter\\수탁업체명자동변환프로그램"
+    },
+    {
+      "id": "app5",
+      "name": "사이즈조절기",
+      "desc": "사진 원근 보정 · 크기 조절",
+      "group": "통계",
+      "icon": "icons/app5.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_resizer\\dist\\photo_converter.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_resizer\\dist"
+    },
+    {
+      "id": "custom10",
+      "name": "사진문구넣기",
+      "desc": "병원별 문구, 제약사별 구분",
+      "group": "통계",
+      "icon": "icons/custom10.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_rename\\dist\\사진문구넣기.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_rename\\dist"
+    },
+    {
+      "id": "app6",
+      "name": "사진분류",
+      "desc": "제약사 통계 사진 자동 분류",
+      "group": "통계",
+      "icon": "icons/app6.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_pharma_photo_sorter\\사진분류프로그램.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_pharma_photo_sorter"
+    },
+    {
+      "id": "custom7",
+      "name": "정원유니어스정산대시보드",
+      "desc": "정산대시보드",
+      "group": "통계",
+      "icon": "icons/custom7.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_dashboard\\dist\\정원유니어스정산대시보드.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_dashboard\\dist"
+    },
+    {
+      "id": "custom12",
+      "name": "정산스케줄",
+      "desc": "정산알리미",
+      "group": "통계",
+      "icon": "icons/custom12.png",
+      "type": "exe",
+      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_checker\\dist\\정산알림.exe",
+      "args": "",
+      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_checker\\dist"
+    },
+    {
       "id": "app7",
       "name": "카카오채널 자동발행",
       "desc": "공지 URL로 소식 발행",
@@ -138,72 +204,6 @@
       "icon": "icons/custom9.png",
       "type": "url",
       "url": "https://medicalnews-tau.vercel.app"
-    },
-    {
-      "id": "app3",
-      "name": "정산파일변경",
-      "desc": "수탁업체명 자동 변환",
-      "group": "통계",
-      "icon": "icons/app3.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_vendor_name_converter\\수탁업체명자동변환프로그램\\수탁업체명자동변환프로그램.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_vendor_name_converter\\수탁업체명자동변환프로그램"
-    },
-    {
-      "id": "app5",
-      "name": "사이즈조절기",
-      "desc": "사진 원근 보정 · 크기 조절",
-      "group": "통계",
-      "icon": "icons/app5.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_resizer\\dist\\photo_converter.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_resizer\\dist"
-    },
-    {
-      "id": "custom10",
-      "name": "사진문구넣기",
-      "desc": "병원별 문구, 제약사별 구분",
-      "group": "통계",
-      "icon": "icons/custom10.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_rename\\dist\\사진문구넣기.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_photo_rename\\dist"
-    },
-    {
-      "id": "app6",
-      "name": "사진분류",
-      "desc": "제약사 통계 사진 자동 분류",
-      "group": "통계",
-      "icon": "icons/app6.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_pharma_photo_sorter\\사진분류프로그램.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_pharma_photo_sorter"
-    },
-    {
-      "id": "custom7",
-      "name": "정원유니어스정산대시보드",
-      "desc": "정산대시보드",
-      "group": "통계",
-      "icon": "icons/custom7.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_dashboard\\dist\\정원유니어스정산대시보드.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_dashboard\\dist"
-    },
-    {
-      "id": "custom12",
-      "name": "정산스케줄",
-      "desc": "정산알리미",
-      "group": "통계",
-      "icon": "icons/custom12.png",
-      "type": "exe",
-      "path": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_checker\\dist\\정산알림.exe",
-      "args": "",
-      "cwd": "C:\\Users\\JW\\Desktop\\workspace\\work_settlement_checker\\dist"
     }
   ]
 }
