@@ -8,6 +8,7 @@ import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import store
+from shared import closing
 
 
 def make(path, input_month="12월"):
@@ -23,12 +24,14 @@ class SetWorkFileTest(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
         os.environ["SETTLEMENT_CHECKER_DIR"] = str(Path(self.d.name) / "data")     # 실제 설정 파일을 건드리지 않는다
+        os.environ["JW_CLOSE_ROOT"] = str(Path(self.d.name) / "02.마감")            # 실제 마감폴더를 보지 않는다
         import app
         self.api = app.Api()
         self.dir = Path(self.d.name)
 
     def tearDown(self):
         os.environ.pop("SETTLEMENT_CHECKER_DIR", None)
+        os.environ.pop("JW_CLOSE_ROOT", None)
         self.d.cleanup()
 
     def test_month_comes_from_file_name_and_is_remembered(self):
@@ -36,7 +39,7 @@ class SetWorkFileTest(unittest.TestCase):
         make(p)
         r = self.api.set_work_file(str(p), 2026, 11)          # 화면은 11월이지만 파일명이 12월
         self.assertEqual((r["ok"], r["year"], r["month"], r["count"]), (True, 2026, 12, 1))
-        self.assertEqual(store.load_config()["work_2612"], str(p))
+        self.assertEqual(closing.registered(2026, 12), p)
         self.assertEqual(str(self.api._work_file(2026, 12)), str(p))
 
     def test_name_without_month_uses_open_month(self):
@@ -56,7 +59,7 @@ class SetWorkFileTest(unittest.TestCase):
         bad = self.dir / "1.통계입력_2610.xlsx"
         bad.write_bytes(b"not excel")
         self.assertFalse(self.api.set_work_file(str(bad))["ok"])
-        self.assertEqual(store.load_config(), {})               # 실패하면 아무것도 저장하지 않는다
+        self.assertFalse((store.data_dir() / "config.json").exists())      # 실패하면 아무것도 저장하지 않는다
 
 
 if __name__ == "__main__":

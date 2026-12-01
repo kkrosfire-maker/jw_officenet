@@ -23,7 +23,8 @@ button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 button.primary:hover{background:var(--g2)}
 button.primary{color:var(--lime);font-weight:700}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px 0;flex:none}
-.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top button{padding:7px 12px;white-space:nowrap}
 .brand{display:flex;align-items:center;gap:10px;margin-right:6px}
 .brand img{width:40px;height:40px}
 .brand b{display:block;font-size:18px;line-height:1.1;font-weight:800;color:var(--brand)}
@@ -95,6 +96,23 @@ body.dragging::after{content:"작업 엑셀(.xlsx) 또는 마감표 이미지(.p
 .cell .dn{font-size:13px;color:var(--ok);font-weight:700;background:#e6f4e8}
 .cell .nt{margin-top:4px;font-size:12px;background:var(--warn-soft);color:var(--warn);border-radius:4px;padding:1px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cell .allok{color:var(--ok);font-weight:800;background:#d6ecd9}
+/* 작업 엑셀이 없을 때: 마감표의 제약사를 그대로 나열 — 많은 날은 칸이 늘어난다 */
+.cal.sheet{flex:none}
+.cell .ph{display:flex;gap:5px;justify-content:space-between;align-items:baseline;font-size:13px;padding:1px 0;border-bottom:1px dashed var(--line)}
+.cell .ph em{font-style:normal;font-size:11px;font-weight:700;color:var(--today);white-space:nowrap}
+
+/* 달력 보기 전환(담당자·제약사)과 제약사 보기의 줄 */
+.seg{display:inline-flex;gap:4px}
+.body.open .bar .eyebrow{display:none}      /* 상세가 열려 좁아져도 버튼이 안내 문구 오른쪽에 남게 */
+.seg button{padding:4px 14px;font-size:13px;font-weight:700}
+.seg button.on{background:var(--brand);color:var(--lime);border-color:var(--brand)}
+.cell .pf{display:flex;gap:6px;justify-content:space-between;align-items:baseline;margin-top:2px;padding:3px 9px;border-radius:6px;font-size:13px}
+.cell .pf .nm{min-width:0;overflow-wrap:anywhere}
+.cell .pf .rt{white-space:nowrap}
+.cell .pf em{font-style:normal;font-size:11px;font-weight:700;color:var(--sub);margin-right:5px}
+.cell .pf.p{background:#fff2e4} .cell .pf.p b{color:var(--today)}
+.cell .pf.l{background:#fdecea} .cell .pf.l b{color:var(--late)}
+.cell .pf.done{background:#e6f4e8;color:var(--ok)}
 
 /* 담당자별 */
 .mgrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
@@ -150,6 +168,9 @@ summary .meta{font-weight:600;color:var(--sub);font-size:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
 .card h3{margin:0 0 8px;font-size:15px}
 table{border-collapse:collapse;width:100%}
+.rule{margin-top:14px} .rule h4{margin:0;font-size:14px;color:var(--brand)} .rule .help{color:var(--sub);font-size:12px;margin-bottom:2px}
+.rule table{table-layout:fixed} .rule td.mid{width:110px;color:var(--sub);text-align:center} .rule td.act{width:76px;text-align:right}
+.rule input{width:100%;font:inherit;padding:5px 12px;border:1px solid var(--line);border-radius:99px}
 td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
 </style>
 </head>
@@ -162,6 +183,7 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
     <button id="btnExport" title="원본 마감표 이미지의 제목 '지에스파마'를 '정원유니어스(주)'로 바꿔 저장하고 클립보드에 복사">마감표 이미지 내보내기</button>
     <button id="btnRefresh">새로고침</button>
     <button id="btnWork" title="작업 엑셀 선택 (엑셀·마감표 이미지는 창에 끌어다 놓아도 됩니다)">작업 엑셀</button>
+    <button id="btnFolder" title="화면에서 고른 달의 전달 이름으로 마감폴더(01.원본·02.입력대기·03.입력완료)를 만들고 작업 엑셀을 02.입력대기에 저장 (예: 12월 → 11월 마감)">마감폴더 만들기</button>
     <span class="spacer"></span>
     <span id="stamp" style="color:var(--sub)"></span>
   </div>
@@ -205,8 +227,6 @@ async function load(y, m, quiet) {
   render();
 }
 
-const pad = n => String(n).padStart(2, "0");
-const isoOf = d => `${S.year}-${pad(S.month)}-${pad(d)}`;
 function d2(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
 function diffDays(iso) { return Math.round((d2(iso) - d2(S.today)) / 86400000); }
 function dlabel(iso) { const d = d2(iso); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; }
@@ -214,45 +234,47 @@ function ddText(n) { return n === 0 ? "오늘" : n === 1 ? "내일" : n > 0 ? `D
 const isLate = i => !i.done && i.date < S.today;
 const isToday = i => !i.done && i.date === S.today;
 const SCOPE_FN = {all: () => true, pending: i => !i.done, done: i => i.done, overdue: isLate, today: isToday};
-const base = () => S.view.items.filter(i => !mgr || i.manager === mgr);
 
 /* ---------- 머리말 ---------- */
+const preview = () => S.view.sheet.length > 0;          // 작업 엑셀 줄이 없어 마감표만 보여주는 상태
+const NEED_XL = `<div class="empty">작업 엑셀을 넣으면 담당자·병원별 처리 상태가 보입니다.</div>`;
 function renderHead() {
   const v = S.view, s = v.summary, cur = F && !F.date && !F.manager ? F.scope : null;
   $("#month").innerHTML = S.months.map(([y, m]) => `<option value="${y}-${m}" ${y === S.year && m === S.month ? "selected" : ""}>${y}년 ${m}월</option>`).join("");
   const chip = (scope, cls, text) => `<span class="chip ${cls} ${cur === scope ? "on" : ""}" data-chip="${scope}">${text}</span>`;
-  $("#chips").innerHTML = S.has_deadlines ? chip("pending", s.pending ? "today" : "ok", `미처리 ${s.pending}`) + chip("all", "mid", `이번 달 ${s.total}건`) + chip("done", "ok", `완료 ${s.done}`) : "";
+  $("#chips").innerHTML = S.has_deadlines && !preview() ? chip("pending", s.pending ? "today" : "ok", `미처리 ${s.pending}`) + chip("all", "mid", `이번 달 ${s.total}건`) + chip("done", "ok", `완료 ${s.done}`) : "";
   const need = v.unlinked.filter(u => u.garbled).length + v.missing.filter(m => m.pending).length;
   $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")]]
     .map(([k, t]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("");
 }
 
 /* ---------- 달력 ---------- */
+const CAL_BY = [["mgr", "담당자"], ["pharma", "제약사"]];
+let calBy = (() => { try { return localStorage.getItem("calBy") === "pharma" ? "pharma" : "mgr"; } catch (e) { return "mgr"; } })();
+const pharmaLines = list => list.map(o => `<div class="pf ${!o.left ? "done" : o.late ? "l" : "p"}"><span class="nm" title="${esc(o.name)}">${esc(o.short)}</span><span class="rt">${o.hour == null ? "" : `<em>${o.hour}시</em>`}<b>${o.left || "✔"}</b></span></div>`).join("");
+function dayBody(c, byPharma) {                        // 칸 내용은 파이썬(core.month_calendar)이 정하고 여기서는 그리기만 한다
+  const head = c.pending ? `<div class="pend ${c.late ? "l" : "p"}">미처리 ${c.pending}${c.late ? ` <span class="late-tag">(기한지남)</span>` : ""}</div>` : c.done ? `<div class="allok">모두 완료 ✔</div>` : "";
+  if (byPharma) return head + pharmaLines(c.pharmas);
+  const mans = !c.pending ? "" : c.managers.slice(0, 4).map(([m, k]) => `<div class="ml ${c.late ? "" : "p"}">${esc(m)} <b>${k}</b></div>`).join("") + (c.managers.length > 4 ? `<div class="ml">외 ${c.managers.length - 4}명…</div>` : "");
+  return head + mans + (c.done ? `<div class="dn">${c.pending ? `완료 ${c.done}` : `${c.done}건`}</div>` : "");
+}
 function calHtml() {
-  const items = base(), v = S.view;
-  const first = new Date(S.year, S.month - 1, 1), dim = new Date(S.year, S.month, 0).getDate();
-  const lastDay = v.last_day || dim;                      // 마지막 마감이 든 주까지만 그린다
-  const weeks = Math.ceil((first.getDay() + lastDay) / 7);
-  const wk = v.items.map(i => i.day).some(d => [0, 6].includes(new Date(S.year, S.month - 1, d).getDay()));  // 주말에 마감이 있을 때만 토·일 칸을 둔다
-  const cols = wk ? 7 : 5, show = c => wk || (c % 7 !== 0 && c % 7 !== 6);
+  const v = S.view;
+  if (mgr && !v.calendar[mgr]) mgr = "";                // 달을 바꿔 그 담당자가 없으면 전체
+  const cal = v.calendar[mgr], cols = cal.weekend ? 7 : 5, weeks = cal.cells.length / cols;
+  const heads = cal.weekend ? DOW.map((d, i) => [d, i]) : DOW.map((d, i) => [d, i]).slice(1, 6);
   const mgrSel = `<select id="mgrSel"><option value="">담당자 전체</option>${v.managers.map(m => `<option ${m === mgr ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`;
-  let html = `<div class="bar"><span class="eyebrow">DEADLINE CALENDAR</span>${mgrSel}<span class="hint">날짜 칸을 누르면 오른쪽에 상세가 열립니다</span></div><div class="cal" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:auto repeat(${weeks},minmax(170px,1fr))">` +
-    DOW.map((d, i) => show(i) ? `<div class="h ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>` : "").join("");
-  for (let c = 0; c < weeks * 7; c++) {
-    if (!show(c)) continue;
-    const d = c - first.getDay() + 1;
-    if (d < 1 || d > dim) { html += `<div class="cell off"></div>`; continue; }
-    const iso = isoOf(d), it = items.filter(i => i.date === iso), pend = it.filter(i => !i.done), dn = it.length - pend.length;
-    const dow = c % 7, n = diffDays(iso);
-    const byM = {}; pend.forEach(i => byM[i.manager] = (byM[i.manager] || 0) + 1);
-    const ml = Object.entries(byM).sort((a, b) => b[1] - a[1]);
-    const has = it.length;
-    const cls = [iso === S.today ? "today" : "", dow === 0 ? "sun" : dow === 6 ? "sat" : "", has ? "has" : "", F && F.date === iso ? "sel" : ""].join(" ");
-    html += `<div class="cell ${cls}" ${has ? `data-day="${iso}"` : ""}><div class="hd"><div class="n">${d}</div>${it.length ? `<span class="fr ${dn === it.length ? "full" : "short"}" title="완료 / 전체">${dn}/${it.length}</span>` : ""}${d === v.first_day ? `<span class="se">(통계시작)</span>` : ""}${d === v.last_day ? `<span class="se end">(통계끝)</span>` : ""}</div><div class="bd">` +
-      (pend.length ? `<div class="pend ${n < 0 ? "l" : "p"}">미처리 ${pend.length}${n < 0 ? ` <span class="late-tag">(기한지남)</span>` : ""}</div>` +
-        ml.slice(0, 4).map(([m, k]) => `<div class="ml ${n < 0 ? "" : "p"}">${esc(m)} <b>${k}</b></div>`).join("") + (ml.length > 4 ? `<div class="ml">외 ${ml.length - 4}명…</div>` : "")
-        : (dn ? `<div class="allok">모두 완료 ✔</div>` : "")) +
-      (dn && pend.length ? `<div class="dn">완료 ${dn}</div>` : dn ? `<div class="dn">${dn}건</div>` : "") +
+  const bySel = preview() ? "" : `<span class="seg">${CAL_BY.map(([k, t]) => `<button class="${calBy === k ? "on" : ""}" data-calby="${k}">${t}</button>`).join("")}</span>`;
+  const byPharma = !preview() && calBy === "pharma", tall = preview() || byPharma;      // 제약사를 나열할 땐 칸이 내용만큼 늘어난다
+  let html = `<div class="bar"><span class="eyebrow">DEADLINE CALENDAR</span>${mgrSel}<span class="hint">${preview() ? "마감표에서 읽은 제약사 (작업 엑셀을 넣으면 처리 상태가 붙습니다)" : "날짜 칸을 누르면 오른쪽에 상세가 열립니다"}</span>${bySel}</div><div class="cal ${tall ? "sheet" : ""}" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:auto repeat(${weeks},minmax(170px,${tall ? "auto" : "1fr"}))">` +
+    heads.map(([d, i]) => `<div class="h ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`).join("");
+  for (const c of cal.cells) {
+    if (!c) { html += `<div class="cell off"></div>`; continue; }
+    const has = c.total;
+    const cls = [c.today ? "today" : "", c.dow === 0 ? "sun" : c.dow === 6 ? "sat" : "", has ? "has" : "", F && F.date === c.date ? "sel" : ""].join(" ");
+    html += `<div class="cell ${cls}" ${has ? `data-day="${c.date}"` : ""}><div class="hd"><div class="n">${c.day}</div>${has ? `<span class="fr ${c.done === c.total ? "full" : "short"}" title="완료 / 전체">${c.done}/${c.total}</span>` : ""}${c.start ? `<span class="se">(통계시작)</span>` : ""}${c.end ? `<span class="se end">(통계끝)</span>` : ""}</div><div class="bd">` +
+      dayBody(c, byPharma) +
+      c.sheet.map(e => `<div class="ph"><span>${esc(e.name)}</span>${e.hour == null ? "" : `<em>${e.hour}시</em>`}</div>`).join("") +
       `</div></div>`;
   }
   return html + `</div>`;
@@ -260,6 +282,7 @@ function calHtml() {
 
 /* ---------- 담당자별 ---------- */
 function mgrHtml() {
+  if (preview()) return NEED_XL;
   const items = S.view.items, g = {};
   items.forEach(i => { const o = g[i.manager] = g[i.manager] || {name: i.manager, pend: 0, late: 0, today: 0, pharmas: new Set(), first: null, done: 0};
     if (i.done) o.done++; else { o.pend++; o.pharmas.add(i.pharma); if (isLate(i)) o.late++; if (isToday(i)) o.today++; if (!o.first || i.date < o.first) o.first = i.date; } });
@@ -283,7 +306,7 @@ function counts(items) { const p = items.filter(i => !i.done).length, l = items.
 const hourTag = i => i.hour == null ? "" : `<span class="hr ${i.date < S.today || (i.date === S.today && i.hour <= S.hour) ? "past" : ""}">${i.hour}시</span>`;
 const dateTag = i => `${dlabel(i.date)}`;
 const part = i => i.total > 1 ? `<span class="lg ${i.done_n >= i.total ? "full" : ""}">${i.done_n}/${i.total}장</span>` : "";   // 다 들어오면 파랑, 모자라면 빨강
-const fixed = i => i.how === "fixed" ? `<span class="mini" title="마감표 글자: ${esc(i.raw)}">자동보정</span>` : "";
+const fixed = i => i.how === "fixed" ? `<span class="mini" title="마감표 글자: ${esc(i.raw)}">자동보정</span>` : i.how === "follow" ? `<span class="mini">${esc(i.raw)} 마감 적용</span>` : "";
 function leaf(i, name, meta) {
   const st = i.done ? "✔" : isLate(i) ? "!" : "●", cls = i.done ? "done" : isLate(i) ? "l" : "p";
   const cr = i.carried_n ? `<span class="mini cr">${i.carried_n >= i.total ? "통계이월" : `이월 ${i.carried_n}`}</span>` : "";
@@ -406,7 +429,22 @@ async function noStats(i) {
 }
 
 /* ---------- 확인 필요 ---------- */
+const RULES = [   // [종류, 제목, 설명, 왼쪽 칸 안내, 가운데 글, 오른쪽 칸 안내, 왼쪽 후보, 오른쪽 후보]
+  ["fix", "이름 고치기", "마감표에서 잘못 읽힌 이름을 바른 이름으로 바꿉니다.", "잘못 읽힌 이름", "→", "바른 이름", "sheet", "pharma"],
+  ["alias", "같은 회사", "마감표에 다른 이름으로 적힌 곳을 엑셀 제약사에 연결합니다. 오른쪽에 - 를 넣으면 '거래 없음'.", "마감표 이름", "=", "엑셀 제약사", "sheet", "pharma"],
+  ["follow", "같은 마감일", "마감표에 따로 안 적히는 제약사가 다른 제약사의 마감일을 따르게 합니다.", "따르는 제약사", "의 마감일 =", "마감표에 적히는 제약사", "pharma", "pharma"],
+];
+function rulesHtml() {
+  const v = S.view, uniq = a => [...new Set(a)].sort((x, y) => x.localeCompare(y, "ko"));
+  const lists = {pharma: uniq(v.pharmas), sheet: uniq([...v.unlinked.map(u => u.name), ...v.sheet.map(e => e.name), ...v.items.map(i => i.raw)])};
+  const options = Object.entries(lists).map(([k, a]) => `<datalist id="dl-${k}">${a.map(n => `<option value="${esc(n)}">`).join("")}</datalist>`).join("");
+  return `<div class="card"><h3>이름 규칙</h3><p style="color:var(--sub);margin:0 0 4px">한 번 넣으면 계속 적용됩니다. 마감표를 다시 불러와도 유지됩니다.</p>${options}` + RULES.map(([k, title, help, a, mid, b, la, lb]) => {
+    const rows = (S.rules[k] || []).map(r => `<tr><td><b>${esc(r.from)}</b></td><td class="mid">${mid}</td><td>${r.to === "-" ? "거래 없음" : esc(r.to)}</td><td class="act"><button data-delrule="${k}" data-from="${esc(r.from)}">삭제</button></td></tr>`).join("");
+    return `<div class="rule"><h4>${title}</h4><div class="help">${help}</div><table>${rows}<tr><td><input id="rule-${k}-from" list="dl-${la}" placeholder="${a}"></td><td class="mid">${mid}</td><td><input id="rule-${k}-to" list="dl-${lb}" placeholder="${b}"></td><td class="act"><button data-addrule="${k}">추가</button></td></tr></table></div>`;
+  }).join("") + `</div>`;
+}
 function fixHtml() {
+  if (preview()) return NEED_XL + rulesHtml();
   const v = S.view, miss = v.missing.filter(m => m.pending);
   const opts = () => `<option value="">제약사 선택…</option>` + [...new Set([...miss.map(m => m.pharma), ...v.pharmas])].map(p => `<option>${esc(p)}</option>`).join("");
   const row = (u, k) => `<tr><td>${S.month}/${u.day}</td><td><b>${esc(u.name)}</b>${u.hour ? ` (${u.hour}시)` : ""}</td>
@@ -419,7 +457,7 @@ function fixHtml() {
     `<div class="card"><h3>글자를 못 읽은 이름 (${bad.length})</h3>` + (bad.length ?
       `<p style="color:var(--sub);margin:0 0 8px">마감표 이미지에서 이름이 깨져 읽혔습니다. 어느 제약사인지 골라 <b>연결</b>해 주세요.</p><table>${head}${bad.map(([u, k]) => row(u, k)).join("")}</table>` : `<div style="color:var(--ok)">없음 ✔</div>`) + `</div>` +
     `<div class="card"><details><summary style="cursor:pointer;font-weight:700">참고: 이번 달 거래 병원이 없는 제약사 ${rest.length}곳 (대부분 정상 — 열어서 볼 필요 없음)</summary>
-      <p style="color:var(--sub);margin:8px 0">이름만 다르게 적힌 거라면(예: 한국맥널티 ↔ 맥널티제약) 제약사를 골라 <b>연결</b>하세요.</p><table>${head}${rest.map(([u, k]) => row(u, k)).join("")}</table></details></div>`;
+      <p style="color:var(--sub);margin:8px 0">이름만 다르게 적힌 거라면(예: 한국맥널티 ↔ 맥널티제약) 제약사를 골라 <b>연결</b>하세요.</p><table>${head}${rest.map(([u, k]) => row(u, k)).join("")}</table></details></div>` + rulesHtml();
 }
 
 /* ---------- 전체 ---------- */
@@ -445,13 +483,14 @@ function openPanel(f) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-chip],[data-tab],[data-day],[data-scope],[data-clr],[data-close],[data-mgr],[data-img],[data-carry],[data-nostat]");
+  const t = e.target.closest("[data-chip],[data-tab],[data-day],[data-scope],[data-clr],[data-close],[data-mgr],[data-img],[data-carry],[data-nostat],[data-calby]");
   if (!t) return;
   if (t.dataset.nostat) { e.preventDefault(); noStats(S.view.items[+t.dataset.nostat]); return; }
   if (t.dataset.carry) { e.preventDefault(); carryOver(S.view.items[+t.dataset.carry]); return; }
   if (t.dataset.img) { e.preventDefault(); e.stopPropagation(); exportImage(t.dataset.img); return; }
   if (t.dataset.chip) { const same = F && !F.date && !F.manager && F.scope === t.dataset.chip; if (same) F = null; else F = {scope: t.dataset.chip, date: null, manager: null}; render(); }
   else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
+  else if (t.dataset.calby) { calBy = t.dataset.calby; try { localStorage.setItem("calBy", calBy); } catch (x) {} render(); }
   else if (t.dataset.day) { openPanel({date: t.dataset.day, manager: mgr || null}); }
   else if (t.dataset.scope) { F.scope = t.dataset.scope; render(); }
   else if (t.dataset.clr) { F[t.dataset.clr] = null; render(); }
@@ -468,7 +507,14 @@ document.addEventListener("change", e => {
   else if (id === "showDone") { showDoneMgrs = e.target.checked; render(); }
 });
 document.addEventListener("click", async e => {
-  const l = e.target.closest("[data-link]"), g = e.target.closest("[data-ign]");
+  const l = e.target.closest("[data-link]"), g = e.target.closest("[data-ign]"),
+    add = e.target.closest("[data-addrule]"), del = e.target.closest("[data-delrule]");
+  if (add) {
+    const k = add.dataset.addrule, r = await call("add_rule", k, $(`#rule-${k}-from`).value, $(`#rule-${k}-to`).value);
+    if (!r.ok) { toast(`규칙을 넣지 못했습니다: ${r.error}`, 6000); return; }
+    await load(S.year, S.month); toast("규칙을 추가했습니다");
+  }
+  if (del && confirm(`'${del.dataset.from}' 규칙을 삭제할까요?`)) { await call("remove_rule", del.dataset.delrule, del.dataset.from); await load(S.year, S.month); }
   if (l) { const k = +l.dataset.link, p = document.querySelector(`[data-sel="${k}"]`).value; if (!p) return; await call("link", S.view.unlinked[k].name, p); load(S.year, S.month); }
   if (g) { await call("link", S.view.unlinked[+g.dataset.ign].name, "-"); load(S.year, S.month); }
 });
@@ -485,6 +531,27 @@ async function onWorkFileDropped(r) {
   toast(`${r.year}년 ${r.month}월 작업 엑셀: ${r.name} (${r.count}줄)`, 6000);
 }
 $("#btnWork").onclick = pickFile;
+// 마감폴더 만들기: 할 일을 먼저 확인창으로 보여주고, 확인하면 실행
+function folderAsk(p) {
+  const excel = {keep: "02.입력대기에 이미 있습니다.", move: `02.입력대기로 옮깁니다.\n지금 위치: ${p.source}`,
+    create: `지난달 엑셀로 새로 만들어 02.입력대기에 저장합니다.\n원본: ${p.source}`,
+    elsewhere: `옮기지 않고 지금 파일을 그대로 씁니다.\n${p.source}`, none: "이번 달·지난달 작업 엑셀을 찾지 못해 폴더만 만듭니다."}[p.excel];
+  return `${p.close_month}월 마감폴더를 만듭니다. (${p.month}월 통계입력)\n${p.folder}\n\n만들 폴더: ${p.missing.length ? p.missing.join(", ") : "없음 (이미 있음)"}\n작업 엑셀: ${excel}\n\n진행할까요?`;
+}
+$("#btnFolder").onclick = async () => {
+  if (busy) return; busy = true;
+  try {
+    const y = S.year, m = S.month, p = await call("folder_plan", y, m);
+    if (!p.ok) { toast(`마감폴더를 만들지 못했습니다: ${p.error}`, 9000); return; }
+    if (!p.missing.length && p.excel === "keep") { toast(`${p.close_month}월 마감폴더와 작업 엑셀이 이미 준비돼 있습니다  (${p.folder})`, 7000); }
+    else if (!confirm(folderAsk(p))) return;
+    const r = await call("make_folder", y, m);
+    if (!r.ok) toast(`마감폴더를 만들지 못했습니다: ${r.error}`, 9000);
+    else if (r.other) toast(`같은 달 작업 엑셀이 두 곳에 있습니다. 지금은 ${r.other} 파일을 읽습니다. 바꾸려면 '작업 엑셀' 버튼을 누르세요.`, 12000);
+    else if (p.missing.length || p.excel !== "keep") toast(`${p.close_month}월 마감폴더 준비 완료${{move: " · 작업 엑셀을 옮겼습니다", create: " · 작업 엑셀을 새로 만들었습니다", none: " · 작업 엑셀은 없습니다"}[r.excel] || ""}  (${r.folder})`, 8000);
+    await load(y, m);
+  } finally { busy = false; }
+};
 // 마감표 이미지를 창에 끌어다 놓았을 때(파이썬이 부른다) — '마감표 이미지 불러오기' 버튼과 같은 처리
 function onImageDropStart() {
   document.body.classList.remove("dragging"); busy = true;

@@ -1,6 +1,6 @@
 """설정·메모 보관 모듈 — 프로그램이 기억해 두는 것들(JSON 파일)의 키와 읽기·쓰기를 한곳에서 안다.
 
-Settings  : JPG 저장 폴더(out_dir), 최근에 쓴 제약사 표기(recent_pharma), 병원별로 목록에서 지운 제약사(hidden)
+Settings  : JPG 저장 폴더(out_dir, 이번 달만 바꾼 jpg_override), 최근에 쓴 제약사 표기(recent_pharma), 병원별로 목록에서 지운 제약사(hidden)
 MemoStore : 병원×제약사별 특이사항 메모 (월이 바뀌어도 이어서 보인다)
 화면(main)은 딕셔너리 키 이름을 알 필요 없이 아래 메서드만 부른다.
 """
@@ -44,6 +44,19 @@ class Settings:
 
     def set_out_dir(self, d):
         self._d["out_dir"] = str(d)
+        self.save()
+
+    # 마감폴더를 자동으로 쓸 때, 이번 달만 직접 고른 JPG 폴더
+    def jpg_override(self, ym):
+        v = self._d.get("jpg_override") or {}
+        return Path(v["dir"]) if v.get("ym") == ym and v.get("dir") else None
+
+    def set_jpg_override(self, ym, d):
+        """d 가 None 이면 자동(마감폴더)으로 되돌린다."""
+        if d:
+            self._d["jpg_override"] = {"ym": ym, "dir": str(d)}
+        else:
+            self._d.pop("jpg_override", None)
         self.save()
 
     # 최근에 쓴 제약사 표기

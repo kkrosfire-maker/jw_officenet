@@ -15,9 +15,10 @@ SaveResult = namedtuple("SaveResult", "path excel")     # path: 저장한 JPG �
 
 
 def save_photo(img, source_path, hospital, pharma, rects, month, *, out_dir, ledger, settings,
-               status=ledger_mod.DONE, today=None, note=None):
+               status=ledger_mod.DONE, today=None, note=None, work=None, previous=None):
     """사진 한 장을 JPG로 저장하고 장부에 반영하도록 맡긴다. month 는 '10월' 같은 처방월.
-    note: 엑셀 특이사항 칸에 옮길 글자 (None = 건드리지 않음, "" = 지움). JPG 저장에 실패하면 OSError. 엑셀 반영은 백그라운드라 결과 문구만 돌려준다."""
+    note: 엑셀 특이사항 칸에 옮길 글자 (None = 건드리지 않음, "" = 지움). JPG 저장에 실패하면 OSError. 엑셀 반영은 백그라운드라 결과 문구만 돌려준다.
+    work/previous: 이번 달·지난달 작업 엑셀(closing.place 가 정함). work 가 없으면 JPG 폴더의 1.통계입력_yymm.xlsx."""
     today = today or datetime.date.today()
     label = labeling.build_label(hospital, month, pharma)
     settings.remember_pharma(pharma)
@@ -30,13 +31,14 @@ def save_photo(img, source_path, hospital, pharma, rects, month, *, out_dir, led
     out = labeling.numbered_path(out_dir, stem, ".jpg")
     if not labeling.save_jpg(result, out):
         raise OSError("JPG 인코딩 실패")
-    return SaveResult(out, _record(source_path, hospital, pharma, month, status, out_dir, ledger, settings, today, note))
+    work = work or ledger_mod.work_excel_path(out_dir, today)
+    return SaveResult(out, _record(source_path, hospital, pharma, month, status, (work, previous), ledger, settings, today, note))
 
 
-def _record(source_path, hospital, pharma, month, status, out_dir, ledger, settings, today, note=None):
+def _record(source_path, hospital, pharma, month, status, excel, ledger, settings, today, note=None):
     if not ledger.master:
         return "엑셀 미연결"
-    ledger.set_work_path(ledger_mod.work_excel_path(out_dir, today))
+    ledger.set_work_path(*excel)
     settings.unhide_pharma(hospital, pharma)                 # 지웠던 제약사를 다시 저장하면 목록에 복귀
     m = rxmonth.parse(month)
     if not ledger.record_done(source_path, hospital, month, rxmonth.year_for(m, today), pharma,

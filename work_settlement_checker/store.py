@@ -1,16 +1,17 @@
-"""저장 모듈 — 월별 마감일정·별칭·설정을 %APPDATA%\\settlement_checker 에 JSON으로 보관한다.
-(테스트는 환경변수 SETTLEMENT_CHECKER_DIR 로 폴더를 바꾼다.)
+"""저장 모듈 — 월별 마감일정·이름 규칙을 %APPDATA%\\settlement_checker 에 JSON으로 보관한다.
+(작업 엑셀 위치 등록 config.json 은 closing 모듈이 맡는다. 테스트는 환경변수 SETTLEMENT_CHECKER_DIR 로 폴더를 바꾼다.)
 """
 import json
 import os
 import shutil
 from pathlib import Path
 
-from schedule import Deadline
+from schedule import Deadline, Rules
+from shared import closing
 
 
 def data_dir():
-    d = Path(os.environ.get("SETTLEMENT_CHECKER_DIR") or Path(os.environ.get("APPDATA", ".")) / "settlement_checker")
+    d = closing.registry_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -73,19 +74,11 @@ def saved_months():
     return out
 
 
-def load_aliases():
-    return _read("aliases.json", {})
+def load_rules():
+    """이름 규칙. rules.json 이 아직 없으면 시작값 + 예전 aliases.json (파일은 규칙을 처음 바꿀 때 만든다)."""
+    d = _read("rules.json", None)
+    return Rules.from_json(d) if d is not None else Rules.start(_read("aliases.json", {}))
 
 
-def save_alias(raw_norm, pharma):
-    a = load_aliases()
-    a[raw_norm] = pharma
-    _write("aliases.json", a)
-
-
-def load_config():
-    return _read("config.json", {})
-
-
-def save_config(cfg):
-    _write("config.json", cfg)
+def save_rules(rules):
+    _write("rules.json", rules.to_json())

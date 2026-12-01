@@ -3,9 +3,11 @@
 표 모양: 맨 위 제목, 요일 줄, 그 아래 [날짜 숫자 줄 + 그날 마감 제약사 줄들] 이 주마다 반복.
 격자선 위치로 칸을 나누고 칸 안의 한 줄(약 30px)씩 Tesseract(kor)로 읽는다.
 """
+import calendar
 import os
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -108,31 +110,85 @@ def _without_lines(c, frac=0.8):
     return c
 
 
-def read_image(path):
-    """이미지 → [Entry]. 날짜 줄을 못 찾으면 ValueError."""
+def _text_rows(g, bounds):
+    """월~금 칸을 가로지르는 가로줄(실선·점선) 사이의 구간들 [(위, 아래)] — 글자 한 줄씩.
+
+    줄 간격은 이미지마다 다르고 정수도 아니라서(예: 약 28.9px) 고정 간격으로 자르면 아래로 갈수록 점선에 걸린다.
+    실제 줄 위치로 자른다. 점선 하나를 놓쳐 두 줄이 붙은 구간은 보통 줄 높이로 나눈다.
+    """
+    area = g[:, bounds[1] + 4:bounds[6] - 4]
+    lines = _runs((area < 170).mean(axis=1) > 0.35)
+    lines.append((g.shape[0], g.shape[0]))
+    gaps = [(a[1], b[0]) for a, b in zip(lines, lines[1:]) if b[0] - a[1] >= 12]
+    if not gaps:
+        return []
+    usual = float(np.median([b - a for a, b in gaps]))
+    out = []
+    for a, b in gaps:
+        n = max(1, round((b - a) / (usual + 1)))
+        step = (b - a) / n
+        out += [(a + round(k * step), a + round((k + 1) * step)) for k in range(n)]
+    return out
+
+
+def assign_days(read, length=31):
+    """날짜 줄에서 읽은 숫자 {(주, 칸): 숫자} → {(주, 칸): 이번 달 날짜}. 앞뒤 달 칸은 뺀다.
+
+    달력은 날짜가 이어지므로, 대부분의 칸이 가리키는 '1일의 위치'로 모든 칸의 날짜를 정한다.
+    숫자 하나를 못 읽어도 그 날이 통째로 빠지지 않고, 첫 주의 지난달 30일이 이번 달 30일로 섞이지 않는다.
+    """
+    votes = Counter(w * 7 + c - (n - 1) for (w, c), n in read.items() if 1 <= n <= 31)
+    if not votes:
+        raise ValueError("날짜 숫자를 읽지 못했습니다")
+    first = votes.most_common(1)[0][0]
+    weeks = max(w for w, _ in read) + 1
+    out = {}
+    for w in range(weeks):
+        for c in range(7):
+            day = w * 7 + c - first + 1
+            if not 1 <= day <= length:
+                continue
+            if day > 28 and read.get((w, c), day) <= 7:        # 달 길이를 모를 때: 다음 달 1일~ 칸
+                continue
+            out[(w, c)] = day
+    return out
+
+
+def read_image(path, ym=None):
+    """이미지 → [Entry]. 날짜 줄을 못 찾으면 ValueError. ym=(연, 월)을 알면 그 달 길이를 넘는 칸은 버린다."""
     img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError("이미지를 열 수 없습니다")
-    h, w = img.shape[:2]
     g, bounds, bands = _layout(img)
-    day_rows = bands[1:]
+    rows = _text_rows(g, bounds)
+    date_rows = []                   # rows 안에서 날짜 줄의 위치(주 순서)
+    for y0, y1 in bands[1:]:
+        mid = (y0 + y1) // 2
+        hit = next((i for i, (a, b) in enumerate(rows) if a <= mid < b), None)
+        if hit is None:
+            raise ValueError("날짜 줄의 칸을 나누지 못했습니다")
+        date_rows.append(hit)
     pt = _tess()
     from concurrent.futures import ThreadPoolExecutor
-    jobs = []                        # (day, order, gray)
-    for wi, (y0, y1) in enumerate(day_rows):
-        end = day_rows[wi + 1][0] if wi + 1 < len(day_rows) else h - 2
-        pitch = y1 - y0 + 1
+    read = {}
+    for wi, i in enumerate(date_rows):
+        a, b = rows[i]
         for ci in range(7):
-            cell = g[y0 + 3:y1 - 3, bounds[ci] + 8:bounds[ci + 1] - 8]
-            t = _ocr(pt, cell, digits=True)
-            if not t.isdigit():
+            t = _ocr(pt, g[a + 1:b - 1, bounds[ci] + 8:bounds[ci + 1] - 8], digits=True)
+            read[(wi, ci)] = int(t) if t.isdigit() else 0
+    days = assign_days({k: v for k, v in read.items()}, calendar.monthrange(*ym)[1] if ym else 31)
+    jobs = []                        # (day, order, gray)
+    for wi, i in enumerate(date_rows):
+        end = date_rows[wi + 1] if wi + 1 < len(date_rows) else len(rows)
+        for ci in range(7):
+            if (wi, ci) not in days:
                 continue
-            for k, y in enumerate(range(y1, end - 4, pitch)):
-                c = g[y + 2:y + pitch - 2, bounds[ci] + 4:bounds[ci + 1] - 4]
+            for a, b in rows[i + 1:end]:
+                c = g[a + 1:b - 1, bounds[ci] + 4:bounds[ci + 1] - 4]
                 if c.size:
                     c = _without_lines(c)               # 표 바깥 굵은 테두리가 일·토 칸 글자로 읽히지 않게
                 if c.size and (c < 140).sum() >= 15:
-                    jobs.append((int(t), len(jobs), c))
+                    jobs.append((days[(wi, ci)], len(jobs), c))
     with ThreadPoolExecutor(6) as ex:
         texts = list(ex.map(lambda j: _ocr(pt, j[2]), jobs))
     return [Entry(j[0], t, j[2]) for j, t in zip(jobs, texts) if t]

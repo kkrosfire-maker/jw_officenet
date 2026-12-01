@@ -3,6 +3,7 @@
   - 시트 구조(열 위치)와 "같은 줄" 판정 기준          → Schema, row_key
   - 읽기(병원·제약사 이력, 특이사항 이월)              → MasterExcel
   - 쓰기(입력완료 표시·줄 삽입·메모·작업본 생성·통계완료 병합) → mark_done, set_notes, create_work_file, merge_into_base
+  - 정산 알림(work_settlement_checker)도 이 모듈을 쓴다 → Row, read_month_rows, set_status
   - 화면을 멈추지 않는 백그라운드 반영과 중복 방지      → Ledger  (화면 코드는 이것만 부르면 된다)
 
 시트 열: 연도 | 담당자명 | 상태(헤더 없음) | 거래처명 | 처방월 | 입력월(=정산월) | 제약사명 | 통합(수식) | ... | 특이사항
@@ -13,8 +14,10 @@ import datetime
 import queue
 import re
 import shutil
+import tempfile
 import threading
 from collections import Counter, defaultdict, namedtuple
+from dataclasses import dataclass
 from pathlib import Path
 
 import openpyxl
@@ -24,9 +27,13 @@ import rxmonth
 from names import NameBook, clean_pharma, hospital_key, memo_key, norm   # noqa: F401  (memo_key는 호출자 편의로 다시 내보냄)
 
 SHEET = "통계입력확인"
+# ── 상태 열의 값과 그 뜻 (사진 프로그램·정산 알림 공통. 상태에 관한 규칙은 여기에만 둔다) ──
 DONE = "입력완료"
+NOSTATS = "통계없음"               # 이번 달 통계 자료가 없는 줄
 NOSETTLE = "정산불가"
-FINISHED = (DONE, NOSETTLE)        # 처리가 끝난 줄로 치는 상태들
+CARRIED = "통계이월"               # 이번 달에 내지 않고 다음 달로 넘긴 줄
+FINISHED = (DONE, NOSTATS, NOSETTLE, CARRIED)   # 이번 달 처리가 끝난 줄: 알림에서 완료, 통계완료 때 기본파일에 반영
+PROVISIONAL = (NOSTATS, CARRIED)                # 뒤에 자료가 들어오면 바뀔 수 있는 상태: 사진 저장이 덮어쓰고, 병합 때 갱신
 
 
 def _save_safely(wb, path):
@@ -221,7 +228,8 @@ class MasterExcel:
         """해당 병원·처방월에 엑셀에 올라 있는 제약사 (엑셀 순서 유지)."""
         return list(dict.fromkeys(
             r["pharma"] for r in self.rows
-            if r["hospital"] == hospital and rxmonth.same(r["rx_month"], month) and (year is None or r["year"] == year)
+            if r["hospital"] == hospital and rxmonth.same(r["rx_month"], month)
+            and (year is None or r["year"] == year or (self._period(r) or (None,))[0] == year)
             and not self._is_hidden(hospital, r["pharma"])))
 
     def notes_for(self, hospital, memos=None, month=None):
@@ -279,16 +287,23 @@ class MasterExcel:
 
 # ── 쓰기 ─────────────────────────────────────────────────────────────────
 
+def _year_matches(ws, sc, r, year):
+    """연도 열은 입력 연도로 적힌 줄(1월에 넣는 12월분)도 있어서, 적힌 값이나 계산한 처방 연도 중 하나가 맞으면 된다."""
+    y = ws.cell(r, sc.year).value
+    period = rxmonth.period_of(y, _text(ws, r, sc.rx_month), _text(ws, r, sc.input_month))
+    return y == year or (period is not None and period[0] == year)
+
+
 def mark_done(path, hospital, month, year, pharma, input_month=None, manager_hint=None, status=DONE, note=None):
     """저장한 사진 1장을 엑셀 파일(path)에 반영한다. status는 '입력완료'(기본) 또는 '정산불가'.
-    해당 병원·처방월·제약사의 '아직 입력완료/정산불가가 아닌' 첫 줄을 status로 바꾸고,
+    해당 병원·처방월·제약사의 빈 줄(없으면 통계없음·통계이월 줄) 중 첫 줄을 status로 바꾸고,
     없으면(새 제약사 / 같은 제약사 추가 사진) 같은 건의 마지막 줄 바로 아래에, 그런 줄도 없으면 맨 아래에 새 줄을 넣는다.
     note: None이면 특이사항 칸을 건드리지 않고, 글자(빈 글자 포함)면 그대로 쓴다 (빈 글자 = 지움).
     반환: ("updated"|"added", 줄 번호)."""
     wb = openpyxl.load_workbook(path)                    # 수식·데이터검증 유지를 위해 read_only 아님
     ws = _sheet(wb)
     sc = Schema.of(ws)
-    last, free, last_same, manager = 1, None, None, manager_hint
+    last, free, waiting, last_same, manager = 1, None, None, None, manager_hint
     for r in range(2, ws.max_row + 1):
         host = ws.cell(r, sc.hospital).value
         if not host:
@@ -297,11 +312,15 @@ def mark_done(path, hospital, month, year, pharma, input_month=None, manager_hin
         if hospital_key(str(host).strip()) != hospital_key(hospital):
             continue
         manager = ws.cell(r, sc.manager).value or manager
-        if (rxmonth.same(_text(ws, r, sc.rx_month), month) and ws.cell(r, sc.year).value == year
+        if (rxmonth.same(_text(ws, r, sc.rx_month), month) and _year_matches(ws, sc, r, year)
                 and norm(clean_pharma(_text(ws, r, sc.pharma))) == norm(pharma)):
             last_same = r
-            if free is None and ws.cell(r, sc.status).value not in FINISHED:
+            now = ws.cell(r, sc.status).value
+            if free is None and now not in FINISHED:
                 free = r
+            if waiting is None and now in PROVISIONAL:
+                waiting = r
+    free = free or waiting
     if free is not None:
         ws.cell(free, sc.status).value = status
         ws.cell(free, sc.mark).value = 1
@@ -322,59 +341,86 @@ def mark_done(path, hospital, month, year, pharma, input_month=None, manager_hin
     return result
 
 
+def _month_plan(ws, sc, input_month):
+    """새 작업 엑셀에 담을 줄 [(원본 줄 번호, 'keep'|'next'|'same')].
+    keep = 그대로, next = 처방월을 한 달 올린 새 줄, same = 처방월을 그대로 둔 새 줄(이월·밀린 건)."""
+    def latest_year(rows):
+        years = [ws.cell(r, sc.year).value for r in rows if isinstance(ws.cell(r, sc.year).value, int)]
+        return [r for r in rows if ws.cell(r, sc.year).value == max(years)] if years else rows
+
+    def case(r):
+        return (hospital_key(_text(ws, r, sc.hospital)), rxmonth.parse(_text(ws, r, sc.rx_month)),
+                norm(clean_pharma(_text(ws, r, sc.pharma))))
+
+    def late(r):
+        return rxmonth.is_late(_text(ws, r, sc.rx_month), _text(ws, r, sc.input_month))
+
+    def still_due(r):
+        status = ws.cell(r, sc.status).value
+        return status == CARRIED or (late(r) and status not in FINISHED)
+
+    data = [r for r in range(2, ws.max_row + 1) if ws.cell(r, sc.hospital).value]
+    this = latest_year([r for r in data if _text(ws, r, sc.input_month) == input_month])
+    month = rxmonth.parse(input_month)
+    prev = []
+    if month:
+        before = rxmonth.label(month - 1 or 12)
+        prev = latest_year([r for r in data if rxmonth.same(_text(ws, r, sc.input_month), before)])
+    if this:                                                # 이번 달 줄이 이미 있으면 그것 + 아직 없는 이월 건
+        have = {case(r) for r in this}
+        return [(r, "keep") for r in this] + [(r, "same") for r in prev if still_due(r) and case(r) not in have]
+    plan = []
+    for r in prev:
+        if not late(r):
+            plan.append((r, "next"))
+        if still_due(r):
+            plan.append((r, "same"))
+    return plan
+
+
 def create_work_file(base_path, work_path, input_month, header_only=False):
-    """기본파일에서 '이번 달 정산분(입력월 = input_month, 가장 최근 연도)'만 담은 작업 엑셀을 만든다.
-    나머지 달 데이터는 빼서 이번 달 입력분만 보이게 한다 (서식·수식·상태 드롭다운 유지). 담은 줄 수를 반환."""
+    """기본파일(또는 지난달 작업 엑셀)에서 '이번 달 정산분(입력월 = input_month, 가장 최근 연도)'만 담은 작업 엑셀을 만든다.
+    나머지 달 데이터는 빼서 이번 달 입력분만 보이게 한다 (서식·수식·상태 드롭다운 유지). 담은 줄 수를 반환.
+
+    이번 달 줄이 아직 없으면 전월 입력분에서 이어 온다:
+      - 평소 줄(처방월 = 전월의 전달)은 처방월·입력월을 한 달씩 올린 새 줄로
+      - 통계이월 줄, 아직 처리 안 한 늦은 줄은 처방월을 그대로 둔 새 줄로 (할 일로 남는다)
+      - 이미 처리한 늦은 줄은 이어 오지 않는다"""
     from openpyxl.worksheet.datavalidation import DataValidation
 
     wb = openpyxl.load_workbook(base_path)
     ws = _sheet(wb)
     sc = Schema.of(ws)
-    rows = [r for r in range(2, ws.max_row + 1)
-            if ws.cell(r, sc.hospital).value and _text(ws, r, sc.input_month) == input_month]
-    years = [ws.cell(r, sc.year).value for r in rows if isinstance(ws.cell(r, sc.year).value, int)]
-    if years:
-        rows = [r for r in rows if ws.cell(r, sc.year).value == max(years)]
-    carry = False
-    prev_label = rxmonth.label((rxmonth.parse(input_month) or 1) - 1 or 12)
-    if not rows and not header_only and rxmonth.parse(input_month):
-        # 이번 달 줄이 아직 없으면(새 달 첫 입력) 전월 입력분을 통째로 복사해 시작한다 (처방월·입력월만 한 달씩 올림)
-        rows = [r for r in range(2, ws.max_row + 1)
-                if ws.cell(r, sc.hospital).value and rxmonth.same(_text(ws, r, sc.input_month), prev_label)]
-        years = [ws.cell(r, sc.year).value for r in rows if isinstance(ws.cell(r, sc.year).value, int)]
-        if years:
-            rows = [r for r in rows if ws.cell(r, sc.year).value == max(years)]
-        carry = bool(rows)
-    if header_only:
-        rows = []
+    plan = [] if header_only else _month_plan(ws, sc, input_month)
+    wrap = rxmonth.parse(input_month) == 1                  # 12월 → 1월이면 연도도 한 해 올림
     ncol = ws.max_column
-    for i, r in enumerate(rows, start=2):                # 위로 당겨 쓰기 (i <= r 이라 안전)
-        if i == r:
-            continue
-        for c in range(1, ncol + 1):
-            s, d = ws.cell(r, c), ws.cell(i, c)
-            d.value = s.value
-            if s.has_style:
-                d._style = copy.copy(s._style)
-    first_extra = len(rows) + 2
+    # 한 원본 줄이 두 줄(평소 줄 + 이월 줄)이 될 수 있어, 원본을 먼저 떠 둔 뒤 위에서부터 쓴다
+    source = {r: [(c.value, copy.copy(c._style) if c.has_style else None) for c in (ws.cell(r, n) for n in range(1, ncol + 1))]
+              for r, _ in plan}
+    for i, (r, _) in enumerate(plan, start=2):
+        for n, (value, style) in enumerate(source[r], start=1):
+            d = ws.cell(i, n)
+            d.value = value
+            if style is not None:
+                d._style = copy.copy(style)
+    first_extra = len(plan) + 2
     if ws.max_row >= first_extra:
         ws.delete_rows(first_extra, ws.max_row - first_extra + 1)
-    for i in range(2, len(rows) + 2):                    # 통합 수식 줄 번호 맞춤
+    for i, (_, how) in enumerate(plan, start=2):
         v = ws.cell(i, sc.combined).value
         if isinstance(v, str) and v.startswith("=CONCATENATE"):
-            ws.cell(i, sc.combined).value = sc.combined_formula(i)
-    if carry:
-        wrap = rxmonth.parse(prev_label) == 12              # 12월 → 1월이면 연도도 한 해 올림
-        for i in range(2, len(rows) + 2):
-            rx = rxmonth.parse(ws.cell(i, sc.rx_month).value)
-            if rx:
-                ws.cell(i, sc.rx_month).value = rxmonth.label(rx % 12 + 1)
-            ws.cell(i, sc.input_month).value = input_month
-            y = ws.cell(i, sc.year).value
-            if wrap and isinstance(y, int):
-                ws.cell(i, sc.year).value = y + 1
-            ws.cell(i, sc.status).value = None
-            ws.cell(i, sc.mark).value = None
+            ws.cell(i, sc.combined).value = sc.combined_formula(i)      # 통합 수식 줄 번호 맞춤
+        if how == "keep":
+            continue
+        rx = rxmonth.parse(ws.cell(i, sc.rx_month).value)
+        if how == "next" and rx:
+            ws.cell(i, sc.rx_month).value = rxmonth.label(rx % 12 + 1)
+        ws.cell(i, sc.input_month).value = input_month
+        y = ws.cell(i, sc.year).value
+        if wrap and isinstance(y, int):
+            ws.cell(i, sc.year).value = y + 1
+        ws.cell(i, sc.status).value = None
+        ws.cell(i, sc.mark).value = None
     status_formula = next((dv.formula1 for dv in ws.data_validations.dataValidation
                            if dv.type == "list" and dv.formula1 and DONE in dv.formula1), None)
     ws.data_validations.dataValidation = []
@@ -383,11 +429,87 @@ def create_work_file(base_path, work_path, input_month, header_only=False):
         col = get_column_letter(sc.status)
         dv.add(f"{col}2:{col}2000")
         ws.add_data_validation(dv)
-    ws.auto_filter.ref = f"A1:{get_column_letter(ncol)}{max(2, len(rows) + 1)}"
+    ws.auto_filter.ref = f"A1:{get_column_letter(ncol)}{max(2, len(plan) + 1)}"
     wb.calculation.fullCalcOnLoad = True
     _save_safely(wb, work_path)
     wb.close()
-    return len(rows)
+    return len(plan)
+
+
+@dataclass
+class Row:
+    """작업 엑셀의 한 줄 (알림 화면이 보는 값)."""
+    manager: str
+    hospital: str
+    pharma: str
+    status: str
+    rx_month: str = ""
+
+    @property
+    def done(self):
+        return self.status in FINISHED
+
+
+def read_month_rows(path, month):
+    """입력월이 `month`(정수)월인 줄들 [Row]. 엑셀이 열려 있어도 읽히도록 임시 복사본을 읽는다. 읽기 전용."""
+    tmp = Path(tempfile.mkdtemp()) / "w.xlsx"
+    try:
+        shutil.copy2(path, tmp)
+        wb = openpyxl.load_workbook(tmp, read_only=True, data_only=True)
+        try:
+            it = _sheet(wb).iter_rows(values_only=True)
+            sc = Schema(next(it, ()))
+            out = []
+            for r in it:
+                def g(col):
+                    v = r[col - 1] if col <= len(r) else None
+                    return "" if v is None else str(v).strip()
+                if rxmonth.parse(g(sc.input_month)) != month or not g(sc.pharma):
+                    continue
+                out.append(Row(g(sc.manager), g(sc.hospital), clean_pharma(g(sc.pharma)), g(sc.status), g(sc.rx_month)))
+            return out
+        finally:
+            wb.close()
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+
+
+def carry_note(old, rx_month, input_month):
+    """통계이월 때 특이사항에 적는 글 'mm월 통계 다음달로 이월' (mm = 처방월, 비어 있으면 입력월의 전달). 있던 메모 뒤에 덧붙인다."""
+    rx, im = rxmonth.parse(rx_month), rxmonth.parse(input_month)
+    month = rx or (im and (im - 2) % 12 + 1)
+    new = f"{rxmonth.label(month)} 통계 다음달로 이월" if month else "통계 다음달로 이월"
+    old = (old or "").strip()
+    if not old:
+        return new
+    return old if new in old else f"{old} / {new}"
+
+
+def set_status(path, month, manager, hospital, pharma, status):
+    """입력월이 `month`월이고 (담당자·병원·제약사)가 같은 줄 중 아직 처리 안 된 줄의 상태를 status로 바꾼다 (I열=1,
+    통계이월이면 특이사항도). 반환: 바꾼 줄 수. 엑셀이 열려 있어 못 쓰면 PermissionError."""
+    wb = openpyxl.load_workbook(path)                     # 수식·데이터검증 유지를 위해 read_only 아님
+    try:
+        ws = _sheet(wb)
+        sc = Schema.of(ws)
+        n = 0
+        for r in range(2, ws.max_row + 1):
+            if (rxmonth.parse(_text(ws, r, sc.input_month)) != month or _text(ws, r, sc.manager) != manager
+                    or _text(ws, r, sc.hospital) != hospital or norm(clean_pharma(_text(ws, r, sc.pharma))) != norm(pharma)
+                    or _text(ws, r, sc.status) in FINISHED):
+                continue
+            ws.cell(r, sc.status).value = status
+            ws.cell(r, sc.mark).value = 1
+            if status == CARRIED:
+                ws.cell(r, sc.note).value = carry_note(_text(ws, r, sc.note), _text(ws, r, sc.rx_month),
+                                                       _text(ws, r, sc.input_month))
+            n += 1
+        if n:
+            wb.calculation.fullCalcOnLoad = True
+            _save_safely(wb, path)
+        return n
+    finally:
+        wb.close()
 
 
 def set_notes(path, hospital, pharma, text):
@@ -407,8 +529,9 @@ def set_notes(path, hospital, pharma, text):
 
 
 def merge_into_base(work_path: str, base_path: str):
-    """작업 엑셀의 '입력완료' 줄을 기본파일에 반영한다.
-    같은 건((연도, 병원, 처방월, 제약사)) 개수가 맞을 때까지 기본파일의 미완료 줄을 입력완료로 바꾸고(입력월이 비면 채움),
+    """작업 엑셀의 처리 끝난 줄(FINISHED)을 기본파일에 반영한다.
+    같은 건((연도, 병원, 처방월, 제약사))이면서 입력월이 같은(기본파일 쪽이 비어 있어도 됨) 줄끼리 하나씩 짝짓는다:
+    이미 끝난 줄과 먼저(통계없음·통계이월이던 줄은 새 상태로 갱신), 다음은 미완료 줄을 채우고(입력월이 비면 채움),
     모자라면 같은 건 마지막 줄 바로 아래(없으면 맨 아래)에 새 줄을 넣는다. 여러 번 실행해도 중복 추가가 없다.
     작업본에서 고친 특이사항은 기본파일의 같은 건 마지막 줄에 반영한다. 하루 한 번 백업을 남긴다.
     반환: (상태변경 수, 추가 수)."""
@@ -430,24 +553,40 @@ def merge_into_base(work_path: str, base_path: str):
         if bws.cell(r, bs_sc.hospital).value:
             last = r
             brows[row_key(bws, bs_sc, r)].append(r)
-    wrows = defaultdict(list)                  # 건 -> 작업본의 입력완료 줄들
+    wrows = defaultdict(list)                  # 건 -> 작업본의 처리 끝난 줄들
     for r in range(2, wws.max_row + 1):
         if wws.cell(r, ws_sc.hospital).value and wws.cell(r, ws_sc.status).value in FINISHED:
             wrows[row_key(wws, ws_sc, r)].append(r)
 
+    def fits(b, w):                            # 같은 입력월의 줄인가 (기본파일에 입력월이 비어 있으면 아무 달이나)
+        bm, wm = _text(bws, b, bs_sc.input_month), _text(wws, w, ws_sc.input_month)
+        return not bm or bm == wm or rxmonth.same(bm, wm)
+
     updated = added = 0
     for k, wlist in wrows.items():
         rows = brows.get(k, [])
-        need = len(wlist) - sum(1 for b in rows if bws.cell(b, bs_sc.status).value in FINISHED)
-        todo = wlist[len(wlist) - need:] if need > 0 else []      # 기본파일에 아직 없는 작업본 줄들
+        todo = list(wlist)                     # 기본파일에 아직 짝이 없는 작업본 줄들
+        closed = [b for b in rows if bws.cell(b, bs_sc.status).value in FINISHED]
+        for exact in (True, False):            # 상태까지 같은 줄끼리 먼저 짝짓는다
+            for b in list(closed):
+                now = bws.cell(b, bs_sc.status).value
+                w = next((w for w in todo if fits(b, w) and (not exact or wws.cell(w, ws_sc.status).value == now)), None)
+                if w is None:
+                    continue
+                closed.remove(b)
+                todo.remove(w)
+                if not exact and now in PROVISIONAL:
+                    bws.cell(b, bs_sc.status).value = wws.cell(w, ws_sc.status).value
+                    updated += 1
         for b in [b for b in rows if bws.cell(b, bs_sc.status).value not in FINISHED]:
-            if not todo:
-                break
-            w = todo.pop(0)
+            w = next((w for w in todo if fits(b, w)), None)
+            if w is None:
+                continue
+            todo.remove(w)
             bws.cell(b, bs_sc.status).value = wws.cell(w, ws_sc.status).value
             bws.cell(b, bs_sc.mark).value = 1
             if not bws.cell(b, bs_sc.input_month).value:
-                bws.cell(b, bs_sc.input_month).value = wws.cell(wlist[0], ws_sc.input_month).value
+                bws.cell(b, bs_sc.input_month).value = wws.cell(w, ws_sc.input_month).value
             updated += 1
         for r in todo:
             n = insert_row_after(bws, bs_sc, max(rows) if rows else last)
@@ -539,6 +678,7 @@ class Ledger:
     def __init__(self, base_path):
         self.base = Path(base_path)
         self.work = None                       # 이번 달 작업 엑셀 경로 (없을 수 있음)
+        self.previous = None                   # 작업 엑셀을 새로 만들 때 이어 올 지난달 작업 엑셀 (모르면 None)
         self._base_master = None
         self._master = None
         self._jobs = queue.Queue()
@@ -560,8 +700,9 @@ class Ledger:
         self._base_master = MasterExcel(str(self.base))
         self._rebuild()
 
-    def set_work_path(self, path):
+    def set_work_path(self, path, previous=None):
         self.work = Path(path) if path else None
+        self.previous = Path(previous) if previous else None
         self._rebuild()
 
     def _rebuild(self):
@@ -584,7 +725,7 @@ class Ledger:
         self._marked[photo] = key
         mgr = self._master.manager_of(hospital) if self._master else None
         self.pending += 1
-        self._jobs.put(("done", photo, key, self.work, year, input_month, (mgr, note)))
+        self._jobs.put(("done", photo, key, self.work, year, input_month, (mgr, note, self.previous)))
         return True
 
     def set_note(self, hospital, pharma, text):
@@ -640,10 +781,11 @@ class Ledger:
                     self._events.put(("note", None, None, None))
                 else:
                     hospital, month, pharma, status = key
+                    mgr, note, previous = mgr
                     if not work.exists():
                         work.parent.mkdir(parents=True, exist_ok=True)
-                        create_work_file(str(_carry_source(self.base, work)), str(work), input_month)   # 이번 달 정산분(없으면 전월분 복사)으로 시작
-                    mgr, note = mgr
+                        source = previous if previous and previous.exists() else _carry_source(self.base, work)
+                        create_work_file(str(source), str(work), input_month)   # 이번 달 정산분(없으면 전월분 복사)으로 시작
                     result = mark_done(str(work), hospital, month, year, pharma, input_month, mgr, status, note)
                     self._events.put(("done", photo, key, (result, MasterExcel(str(work)))))
             except PermissionError:

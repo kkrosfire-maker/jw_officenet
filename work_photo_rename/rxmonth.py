@@ -41,6 +41,12 @@ def year_for(month: int, today=None) -> int:
     return t.year if month <= t.month else t.year - 1
 
 
+def is_late(rx_month, input_month):
+    """늦게 넣는 줄인가: 처방월이 입력월의 전달보다 앞선다 (평소 줄은 처방월 = 입력월의 전달). 읽을 수 없으면 False."""
+    rx, im = parse(rx_month), parse(input_month)
+    return bool(rx and im) and (im - rx) % 12 >= 2
+
+
 def period_of(year, rx_month, input_month=None):
     """엑셀 한 줄의 처방 (연도, 월). 읽을 수 없으면 None.
     연도 열이 입력(정산) 연도로 적힌 줄이 있어서, 처방월이 입력월보다 크면(12월분을 2월에 입력) 전년도로 본다."""

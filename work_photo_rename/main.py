@@ -1,4 +1,5 @@
 """통계 사진 문구 삽입 프로그램: 사진 하단에 '병원명 월 제약사명' 문구 + 빨간 박스 → 가로 2500px JPG."""
+import datetime
 import os
 import queue
 import shutil
@@ -13,6 +14,7 @@ import cv2
 from PIL import Image, ImageTk
 from tkinterdnd2 import TkinterDnD, DND_FILES
 
+import closing
 import handoff
 import labeling
 import ledger
@@ -249,13 +251,20 @@ class App(TkinterDnD.Tk):
 
     # ── 기준 엑셀 ────────────────────────────────────────────────────────
 
+    def _place(self):
+        """이번 달 저장 위치 (closing.Place). 마감 위치가 없고 저장 폴더도 안 정했으면 None."""
+        s = self._settings
+        return closing.place(manual_dir=s.out_dir, override=s.jpg_override(f"{datetime.date.today():%y%m}"))
+
     @property
     def _out_dir(self):
-        return self._settings.out_dir
+        p = self._place()
+        return p.jpg_dir if p else None
 
     def _work_excel(self):
-        """JPG 저장 폴더의 이번 달 작업 엑셀 (폴더 미지정이면 None)."""
-        return ledger.work_excel_path(self._out_dir)
+        """이번 달 작업 엑셀 (위치를 정할 수 없으면 None)."""
+        p = self._place()
+        return p.work if p else None
 
     @property
     def _master(self):
@@ -331,27 +340,35 @@ class App(TkinterDnD.Tk):
         return True
 
     def _complete_stats(self):
-        """통계완료: 이번 달 작업 엑셀(JPG폴더/1.통계입력_yymm.xlsx)의 입력완료 내용을 기본파일에 반영."""
-        work = self._work_excel()
+        """통계완료: 작업 엑셀의 처리 내용(상태·특이사항)을 기본파일에 반영.
+        달이 바뀐 뒤에 지난달 마무리를 해도 빠지지 않게, 마감폴더를 쓸 때는 지난달·이번 달 파일을 함께 반영한다(중복 추가 없음)."""
         if self._ledger.pending:
             messagebox.showinfo("알림", "엑셀에 반영 중인 저장 건이 있습니다. 잠시 후 다시 눌러주세요.")
             return
-        if not work or not work.exists():
-            messagebox.showinfo("알림", "반영할 통계입력 엑셀이 없습니다.\n(JPG 저장 폴더에 1.통계입력_yymm.xlsx 필요)")
+        place = self._place()
+        works = [w for w in ((place.previous, place.work) if place else ()) if w and w.exists()]
+        if not works:
+            messagebox.showinfo("알림", "반영할 통계입력 엑셀이 없습니다.\n(02.입력대기 또는 저장 폴더의 1.통계입력_yymm.xlsx 필요)")
             return
+        names = "\n".join(f" · {w.name}" for w in works)
         if not messagebox.askyesno("통계완료(업데이트)",
-                                   f"{work.name} 의 입력완료 내용을\n{BASE_EXCEL.name} 에 반영할까요?\n"
-                                   "(기본파일은 백업 폴더에 복사본을 남기고 수정합니다)"):
+                                   f"아래 파일의 처리 내용(입력완료·통계없음·정산불가·통계이월)을\n{BASE_EXCEL.name} 에 반영할까요?\n\n"
+                                   f"{names}\n\n(기본파일은 백업 폴더에 복사본을 남기고 수정합니다)"):
             return
-        self._ledger.set_work_path(work)
+        upd = add = 0
         try:
-            upd, add = self._ledger.complete()
+            for work in works:
+                self._ledger.set_work_path(work)
+                u, a = self._ledger.complete()
+                upd, add = upd + u, add + a
         except PermissionError:
             messagebox.showerror("엑셀", "엑셀 파일이 열려 있습니다. 닫고 다시 눌러주세요.")
             return
         except Exception as e:
             messagebox.showerror("오류", f"반영 실패: {e}")
             return
+        finally:
+            self._ledger.set_work_path(self._work_excel())
         self._st.config(text=f"통계완료: 기본파일에 상태 변경 {upd}건, 새 행 추가 {add}건 반영")
         messagebox.showinfo("통계완료(업데이트)", f"기본파일에 반영했습니다.\n상태 변경 {upd}건 / 새 행 추가 {add}건")
 
@@ -727,8 +744,10 @@ class App(TkinterDnD.Tk):
 
     def _save_one(self, path, img, hospital, pharma, rects, status=ledger.DONE, month=None):
         """사진 한 장 저장 (JPG + 장부 반영 맡기기). 순서는 saving.save_photo. (저장 경로, 엑셀 상태 문구)를 돌려준다."""
+        place = self._place()
         return saving.save_photo(img, path, hospital, pharma, rects, month or self._month_var.get(),
-                                 out_dir=self._out_dir, ledger=self._ledger, settings=self._settings, status=status,
+                                 out_dir=place.jpg_dir, work=place.work, previous=place.previous,
+                                 ledger=self._ledger, settings=self._settings, status=status,
                                  note=self._note_for_save(hospital, pharma, month or self._month_var.get()))
 
     def _note_for_save(self, hospital, pharma, month):
@@ -782,21 +801,52 @@ class App(TkinterDnD.Tk):
         self.destroy()
 
     def _choose_out_dir(self):
-        """JPG 저장 폴더를 지정하고 기억한다. 취소하면 False."""
-        d = filedialog.askdirectory(title="JPG 저장 폴더 선택",
-                                    initialdir=str(self._out_dir) if self._out_dir else None)
+        """JPG 저장 폴더를 지정하고 기억한다. 취소하면 False.
+        마감폴더를 자동으로 쓰는 PC에서는 이번 달만 바꾸는 것이고, 이번 달 02.입력대기를 고르면 자동으로 되돌아간다."""
+        auto = closing.available()
+        start = self._out_dir
+        while start and not start.exists() and start.parent != start:
+            start = start.parent
+        d = filedialog.askdirectory(title="JPG 저장 폴더 선택 (이번 달만)" if auto else "JPG 저장 폴더 선택",
+                                    initialdir=str(start) if start else None)
         if not d:
             return False
-        self._settings.set_out_dir(d)
+        if auto:
+            today = datetime.date.today()
+            usual = closing.folder(today.month) / closing.WAITING
+            self._settings.set_jpg_override(f"{today:%y%m}", None if Path(d).resolve() == usual.resolve() else d)
+        else:
+            self._settings.set_out_dir(d)
         self._show_out_dir()
         self._reload_source()
         return True
 
     def _show_out_dir(self):
-        self._out_lbl.config(text=f"JPG 저장: {self._out_dir}" if self._out_dir else "JPG 저장 폴더: 미지정")
+        p = self._place()
+        if not p:
+            text = "JPG 저장 폴더: 미지정"
+        elif p.auto and p.jpg_dir == closing.folder(datetime.date.today().month) / closing.WAITING:
+            text = f"JPG 저장(자동): {p.jpg_dir.parent.name}\\{p.jpg_dir.name}"
+        else:
+            text = f"JPG 저장(이번 달 직접 지정): {p.jpg_dir}" if p.auto else f"JPG 저장: {p.jpg_dir}"
+        self._out_lbl.config(text=text)
 
     def _ensure_out_dir(self):
-        return bool(self._out_dir) or self._choose_out_dir()
+        """저장해도 되는 상태로 만든다: 위치가 없으면 고르게 하고, 이번 달 마감폴더가 없으면 만든다."""
+        p = self._place()
+        if not p:
+            return self._choose_out_dir()
+        if p.auto:
+            today = datetime.date.today()
+            usual = closing.folder(today.month) / closing.WAITING
+            if usual in (p.jpg_dir, p.work.parent):
+                try:
+                    closing.prepare(today.year, today.month)
+                except OSError as e:
+                    messagebox.showerror("마감폴더", str(e))
+                    return False
+        self._show_out_dir()
+        return True
 
     def _save_current(self):
         status = ledger.NOSETTLE if self._nosettle else ledger.DONE

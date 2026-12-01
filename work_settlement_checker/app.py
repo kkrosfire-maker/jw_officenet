@@ -13,10 +13,9 @@ import sys
 from pathlib import Path
 
 import core
-import ledger_read
-import names
 import schedule
 import store
+from shared import closing, ledger, names
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI = BASE / "ui.html"
@@ -50,10 +49,12 @@ class Api:
         if wf is None:
             out["error"] = f"{year % 100:02d}{month:02d} 작업 엑셀(1.통계입력_{year % 100:02d}{month:02d}.xlsx)을 찾지 못했습니다."
         try:
-            rows = ledger_read.read_rows(wf, month) if wf else []
+            rows = ledger.read_month_rows(wf, month) if wf else []
         except Exception as e:                      # 엑셀 파일 손상·잠김 등
             rows, out["error"] = [], f"작업 엑셀을 읽지 못했습니다: {e}"
-        out["view"] = core.build_view(year, month, deadlines or [], rows, store.load_aliases(), today)
+        rules = store.load_rules()
+        out["view"] = core.build_view(year, month, deadlines or [], rows, rules, today)
+        out["rules"] = rules.to_json()
         return out
 
     def import_image(self, year=None, month=None):
@@ -75,13 +76,13 @@ class Api:
             if not year:
                 today = dt.date.today()
                 year, month = today.year, today.month
-            entries = deadline_ocr.read_image(path)
+            entries = deadline_ocr.read_image(path, (year, month))
         except Exception as e:
             return dict(ok=False, error=str(e))
         wf = self._work_file(year, month)
-        rows = ledger_read.read_rows(wf, month) if wf else []
+        rows = ledger.read_month_rows(wf, month) if wf else []
         book = names.NameBook.from_names([r.pharma for r in rows])
-        deadlines = schedule.from_entries(entries, book, deadline_ocr.reread_variants)
+        deadlines = schedule.from_entries(entries, book, deadline_ocr.reread_variants, store.load_rules())
         store.save_month(year, month, deadlines, source=str(path))
         try:
             store.save_source_image(year, month, path)          # '마감표 이미지 내보내기'용 원본 보관
@@ -139,19 +140,18 @@ class Api:
 
     def carry_over(self, year, month, manager, hospital, pharma):
         """통계를 이번 달에 내지 않고 다음 달로 넘긴다 → 작업 엑셀 상태=통계이월, 특이사항='mm월 통계 다음달로 이월'."""
-        return self._write_status("carry_over", year, month, manager, hospital, pharma)
+        return self._write_status(ledger.CARRIED, year, month, manager, hospital, pharma)
 
     def no_stats(self, year, month, manager, hospital, pharma):
         """이번 달 통계 자료가 없음 → 작업 엑셀 상태=통계없음."""
-        return self._write_status("no_stats", year, month, manager, hospital, pharma)
+        return self._write_status(ledger.NOSTATS, year, month, manager, hospital, pharma)
 
-    def _write_status(self, fn, year, month, manager, hospital, pharma):
-        import ledger_write
+    def _write_status(self, status, year, month, manager, hospital, pharma):
         wf = self._work_file(year, month)
         if wf is None:
             return dict(ok=False, error="작업 엑셀을 찾지 못했습니다.")
         try:
-            n = getattr(ledger_write, fn)(wf, month, manager, hospital, pharma)
+            n = ledger.set_status(wf, month, manager, hospital, pharma, status)
         except PermissionError:
             return dict(ok=False, error="엑셀 파일이 열려 있어 저장하지 못했습니다. 엑셀을 닫고 다시 눌러 주세요.")
         except Exception as e:
@@ -160,10 +160,25 @@ class Api:
             return dict(ok=False, error="바꿀 줄을 찾지 못했습니다(이미 처리됐거나 엑셀이 바뀌었습니다). 새로고침해 주세요.")
         return dict(ok=True, count=n)
 
+    # ---- 이름 규칙 ----
     def link(self, raw, pharma):
         """마감표의 이름(raw)을 엑셀 제약사(pharma)에 연결해 기억한다. pharma가 '-'면 '우리 거래 없음'으로 무시."""
-        store.save_alias(names.norm(raw), pharma)
-        return True
+        return self.add_rule("alias", raw, pharma)
+
+    def add_rule(self, kind, frm, to):
+        rules = store.load_rules()
+        try:
+            rules.set(kind, frm, to)
+        except ValueError as e:
+            return dict(ok=False, error=str(e))
+        store.save_rules(rules)
+        return dict(ok=True)
+
+    def remove_rule(self, kind, frm):
+        rules = store.load_rules()
+        rules.remove(kind, frm)
+        store.save_rules(rules)
+        return dict(ok=True)
 
     def pick_work_file(self, year, month):
         import webview
@@ -184,22 +199,46 @@ class Api:
         elif not year:
             year, month = self._cur or default_month(dt.date.today())
         try:
-            rows = ledger_read.read_rows(p, month)
+            rows = ledger.read_month_rows(p, month)
         except Exception as e:
             return dict(ok=False, error=f"엑셀을 읽지 못했습니다: {e}")
         if not rows:
             return dict(ok=False, error=f"{p.name} 에 입력월 {month}월 줄이 없습니다. 파일을 확인해 주세요.")
-        cfg = store.load_config()
-        cfg[f"work_{year % 100:02d}{month:02d}"] = str(p)
-        store.save_config(cfg)
+        closing.register(year, month, p)
         return dict(ok=True, year=year, month=month, count=len(rows), name=p.name)
+
+    # ---- 마감폴더 만들기 ----
+    def folder_plan(self, year, month):
+        """'마감폴더 만들기'가 할 일(확인창에 보여줄 내용). 아무것도 바꾸지 않는다."""
+        try:
+            p = self._folder_plan(year, month)
+        except OSError as e:
+            return dict(ok=False, error=str(e))
+        return dict(ok=True, month=month, close_month=closing.close_month(month), folder=str(p.folder), exists=p.exists,
+                    missing=p.missing, excel=p.excel, source=str(p.source) if p.source else None, target=str(p.target))
+
+    def make_folder(self, year, month):
+        """처방월(전달) `mm월 마감` 폴더와 하위 폴더를 만들고, 그 달 작업 엑셀을 02.입력대기에 두고 기억한다."""
+        try:
+            p = self._folder_plan(year, month)
+            excel = closing.apply(p)
+        except PermissionError:
+            return dict(ok=False, error="엑셀 파일이 열려 있어 옮기지 못했습니다. 엑셀을 닫고 다시 눌러 주세요.")
+        except Exception as e:
+            return dict(ok=False, error=str(e))
+        other = p.current if p.excel == "keep" and p.current and p.current.resolve() != p.target.resolve() else None
+        if excel and not other:            # 같은 달 엑셀이 두 곳이면 읽던 파일을 말없이 바꾸지 않는다
+            closing.register(year, month, excel)
+        return dict(ok=True, folder=str(p.folder), excel=p.excel if excel or p.excel == "elsewhere" else "none",
+                    other=str(other) if other else None)
+
+    def _folder_plan(self, year, month):
+        prev = closing.previous_month(year, month)
+        return closing.plan(year, month, self._work_file(year, month), self._work_file(*prev))
 
     # ---- 내부 ----
     def _work_file(self, year, month):
-        p = store.load_config().get(f"work_{year % 100:02d}{month:02d}")
-        if p and Path(p).exists():
-            return Path(p)
-        return ledger_read.find_work_file(year, month)
+        return closing.work_file(year, month)
 
 
 def notify_text(state):
