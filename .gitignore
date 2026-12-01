@@ -13,6 +13,16 @@ __pycache__/
 .venv/
 venv/
 
+# ── 공개 저장소에 올리지 않는 업무 자료·비밀 값 (파일은 PC에 그대로 둔다) ──
+*.xlsx
+*.xls
+*.csv
+**/news_finder_config.json
+work_officeboard/data*.json
+work_officeboard/test_pre_contract*.png
+work_rx_rawdata_converter/CLAUDE.md
+work_rx_rawdata_converter/analysis/
+
 # secrets
 정원 API key.txt
 
