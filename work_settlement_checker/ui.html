@@ -352,14 +352,14 @@ function treeHtml(items) {
   const det = (open, head, cnt, body) => `<details class="g" ${open ? "open" : ""}><summary>${head}${cnt}</summary>${body}</details>`;
   if (order === "mgr") {
     return groupBy(items, i => i.manager).sort((a, b) => a[0].localeCompare(b[0], "ko")).map(([m, mi]) => det(!big, esc(m), counts(mi),
-      groupBy(mi, i => i.pharma + "|" + i.date).map(([, pi]) => det(true, `${esc(pi[0].pharma)} ${fixed(pi[0])}<span class="meta">${dateTag(pi[0])} ${hourTag(pi[0])}</span>`, counts(pi),
+      groupBy(mi, i => i.pharma + "|" + i.date).map(([, pi]) => det(false, `${esc(pi[0].pharma)} ${fixed(pi[0])}<span class="meta">${dateTag(pi[0])} ${hourTag(pi[0])}</span>`, counts(pi),
         pi.map(i => leaf(i, esc(i.hospital), "")).join(""))).join(""))).join("");
   }
   if (order === "pharma") {
-    return groupBy(items, i => i.pharma + "|" + i.date).map(([, pi]) => det(!big, `${esc(pi[0].pharma)} ${fixed(pi[0])}<span class="meta">${dateTag(pi[0])} ${hourTag(pi[0])}</span>`, counts(pi),
+    return groupBy(items, i => i.pharma + "|" + i.date).map(([, pi]) => det(false, `${esc(pi[0].pharma)} ${fixed(pi[0])}<span class="meta">${dateTag(pi[0])} ${hourTag(pi[0])}</span>`, counts(pi),
       pi.map(i => leaf(i, esc(i.hospital), esc(i.manager))).join(""))).join("");
   }
-  return groupBy(items, i => i.hospital).sort((a, b) => a[0].localeCompare(b[0], "ko")).map(([h, hi]) => det(!big, `${esc(h)}<span class="meta">${esc([...new Set(hi.map(i => i.manager))].join(", "))}</span>`, counts(hi),
+  return groupBy(items, i => i.hospital).sort((a, b) => a[0].localeCompare(b[0], "ko")).map(([h, hi]) => det(false, `${esc(h)}<span class="meta">${esc([...new Set(hi.map(i => i.manager))].join(", "))}</span>`, counts(hi),
     hi.map(i => leaf(i, `${esc(i.pharma)} ${fixed(i)}`, dateTag(i))).join(""))).join("");
 }
 function sideHtml() {
@@ -493,6 +493,7 @@ function fixHtml() {
 }
 
 /* ---------- 전체 ---------- */
+let renderedSide = {id: "", open: new Set()};
 function render() {
   renderHead();
   document.body.classList.toggle("rx", tab === "rx");
@@ -505,7 +506,13 @@ function render() {
   html += tab === "cal" ? calHtml() : tab === "mgr" ? mgrHtml() : fixHtml();
   $("#main").innerHTML = html;
   $("#body").classList.toggle("open", !!F && tab !== "fix");
+  const gkey = d => { const p = []; for (let e = d; e && e.matches && e.matches("details.g"); e = e.parentElement) p.unshift(e.querySelector(":scope > summary").textContent.replace(/\s+/g, " ").trim()); return p.join(">"); };
+  const sideId = F ? JSON.stringify([F, order, tab]) : "";
+  const same = !!sideId && sideId === renderedSide.id;   // 같은 목록을 다시 그릴 때(통계이월 등)만 열어 둔 묶음을 그대로 유지, 다른 목록이면 기본(모두 접힘)
+  if (same) renderedSide.open = new Set([...document.querySelectorAll("#side details.g[open]")].map(gkey));
+  else renderedSide = {id: sideId, open: new Set()};
   $("#side").innerHTML = F && tab !== "fix" ? sideHtml() : "";
+  if (same) document.querySelectorAll("#side details.g").forEach(d => { d.open = renderedSide.open.has(gkey(d)); });
   document.querySelectorAll("#tree > details.g > summary").forEach((sm, k) => sm.insertAdjacentHTML("beforeend", `<button class="imgbtn" data-img="${k}" title="이 묶음만 이미지로 복사">${COPY_ICON}</button>`));
 }
 function openPanel(f) {

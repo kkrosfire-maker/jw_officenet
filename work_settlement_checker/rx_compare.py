@@ -22,6 +22,45 @@ RAW_PATTERN = "처방데이터_엑셀_*.xlsx"
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
 
 
+def clipboard_text():
+    """클립보드의 글자(없으면 ''). Windows 전용."""
+    try:
+        import ctypes
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        u.GetClipboardData.restype = ctypes.c_void_p
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalLock.argtypes = [ctypes.c_void_p]
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        if not u.OpenClipboard(None):
+            return ""
+        try:
+            handle = u.GetClipboardData(13)              # CF_UNICODETEXT
+            if not handle:
+                return ""
+            ptr = k.GlobalLock(handle)
+            try:
+                return ctypes.wstring_at(ptr) if ptr else ""
+            finally:
+                k.GlobalUnlock(handle)
+        finally:
+            u.CloseClipboard()
+    except Exception:
+        return ""
+
+
+def text_paths(text):
+    """글자로 복사된 그림 파일 경로들 — 한 줄에 하나, 따옴표(\"C:\\...\")·file:/// 가 붙어 있어도 된다. 실제 있는 그림 파일만."""
+    from urllib.parse import unquote, urlparse
+    out = []
+    for line in (text or "").splitlines():
+        s = line.strip().strip('"').strip("'").strip()
+        if s.lower().startswith("file:"):
+            s = unquote(urlparse(s).path).lstrip("/")
+        if s and Path(s).suffix.lower() in IMAGE_SUFFIXES and Path(s).is_file():
+            out.append(s)
+    return out
+
+
 def _modules():
     """쓸 때 불러온다 — 창을 띄우거나 알림만 보낼 때는 필요 없다."""
     import capture
@@ -149,8 +188,10 @@ class Session:
             rgb = np.asarray(got.convert("RGB"))
             return self.add(rgb[:, :, ::-1].copy(), f"붙여넣기 {len(self.captures) + 1}")
         paths = [p for p in got or [] if Path(p).suffix.lower() in IMAGE_SUFFIXES]
+        if not paths:                                    # 탐색기 '경로로 복사' 처럼 글자로 복사된 파일 경로
+            paths = text_paths(clipboard_text())
         if not paths:
-            return dict(ok=False, error="클립보드에 그림이 없습니다. 입력 화면을 캡처(복사)한 뒤 붙여넣어 주세요.")
+            return dict(ok=False, error="클립보드에 그림이 없습니다. 입력 화면을 캡처(복사)하거나 그림 파일(또는 파일 경로)을 복사한 뒤 붙여넣어 주세요.")
         return self.add_paths(paths)
 
     def add_paths(self, paths):

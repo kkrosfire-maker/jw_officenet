@@ -163,8 +163,14 @@ class SessionTest(unittest.TestCase):
         with mock.patch("PIL.ImageGrab.grabclipboard", return_value=[str(p)]):
             self.assertTrue(self.s.paste()["ok"])
         for nothing in (None, ["x.txt"]):
-            with mock.patch("PIL.ImageGrab.grabclipboard", return_value=nothing):
+            with mock.patch("PIL.ImageGrab.grabclipboard", return_value=nothing), \
+                    mock.patch("rx_compare.clipboard_text", return_value=""):
                 self.assertIn("클립보드", self.s.paste()["error"])
+        self.s.reset()                                   # '경로로 복사'한 글자 경로
+        with mock.patch("PIL.ImageGrab.grabclipboard", return_value=None), \
+                mock.patch("rx_compare.clipboard_text", return_value=f'"{p}"'):
+            self.assertTrue(self.s.paste()["ok"])
+        self.assertEqual(self.s.captures[0].name, "c.png")
 
     def test_drop_takes_images_and_rawdata(self):
         api = type("A", (rx_compare.RxApi,), {})()
@@ -210,6 +216,33 @@ class DropRoutingTest(unittest.TestCase):
         api.rx_drop.assert_called_once_with(["a.png", "처방데이터_엑셀_1.xlsx"])
         api.import_path.assert_not_called()
         api.set_work_file.assert_called_once_with("1.통계입력_2612.xlsx")
+
+
+class CopiedPathTest(unittest.TestCase):
+    """탐색기 '경로로 복사'(따옴표 붙은 글자)·여러 줄·file:/// 도 그림 파일로 읽는다."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.png = Path(self.dir.name) / "캡처 1.png"
+        self.png.write_bytes(b"x")
+        self.txt = Path(self.dir.name) / "메모.txt"
+        self.txt.write_bytes(b"x")
+
+    def test_quoted_path(self):
+        self.assertEqual(rx_compare.text_paths(f'"{self.png}"'), [str(self.png)])
+
+    def test_several_lines_and_non_images_are_filtered(self):
+        text = f'"{self.png}"\r\n"{self.txt}"\r\n{self.dir.name}\\없는파일.png\r\n'
+        self.assertEqual(rx_compare.text_paths(text), [str(self.png)])
+
+    def test_file_url(self):
+        url = "file:///" + str(self.png).replace("\\", "/").replace(" ", "%20")
+        self.assertEqual(rx_compare.text_paths(url), [str(self.png).replace("\\", "/")])
+
+    def test_plain_text_gives_nothing(self):
+        self.assertEqual(rx_compare.text_paths("안녕하세요"), [])
+        self.assertEqual(rx_compare.text_paths(None), [])
 
 
 if __name__ == "__main__":
