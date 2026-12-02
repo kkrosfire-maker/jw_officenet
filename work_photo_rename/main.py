@@ -297,6 +297,7 @@ class App(TkinterDnD.Tk):
         self._excel_lbl.config(text=f"엑셀: {work.name if work and work.exists() else BASE_EXCEL.name}"
                                     f"  (병원 {len(master.hospitals())}곳)")
         self._refresh_notes()
+        self._update_screening()          # 시작할 때 사진을 받아 이력보다 먼저 열린 경우도 다시 판정
 
     # ── 특이사항 메모 ────────────────────────────────────────────────────
 
