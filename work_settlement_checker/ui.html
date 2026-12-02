@@ -197,6 +197,10 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx tr.redrow td.fl.z{color:#e7a9a4}
 .rx tr.redrow td.nopx{background:var(--late-soft)}
 .rx .sub{font-size:13px}
+.rx tr.mkrow{cursor:pointer} .rx tr.mkrow:hover td{background:var(--brand-soft)}
+.rx .mkarrow{display:inline-block;width:14px;color:var(--sub)}
+.rx tr.mkitem td{background:#f6f8f6;font-size:14px} .rx tr.mkitem td:first-child{padding-left:34px}
+.rx tr.mkitem[hidden]{display:none}
 .rx .maker{color:var(--sub);font-size:13px}
 .rx .big{font-size:24px;font-weight:800;color:var(--brand)}
 .rx .up{color:var(--late);font-weight:700} .rx .down{color:var(--blue);font-weight:700}
@@ -717,7 +721,11 @@ function rxReportHtml() {
     ${rest.length ? rxFold("rest", `최근 4개월에 가끔 있던 품목 ${rest.length}개`, rxTable(mhead, rest.map(mrow))) : ""}</div>`;
   const mm = r.maker_months || [], mf = r.maker_flow || {};
   out += `<div class="card"><h3>제약사별 증감 <small>${mm.length ? `${mon(mm[0])}~${cur} 4개월 · ` : ""}증감은 ${base} 대비 · 제조사 기준</small></h3>${rxTable(`<th>제조사</th>${mm.map(m => `<th class="num">${mon(m)}</th>`).join("")}<th class="num cur">${cur}</th><th class="num">${base} 대비 증감</th>`,
-    r.makers.map(([n, a, b]) => `<tr><td>${esc(n)}</td>${(mf[n] || []).map(v => `<td class="num fl ${v ? "" : "z"}">${won(v)}</td>`).join("")}<td class="num cur">${won(b)}</td><td class="num">${delta(a, b)}</td></tr>`))}</div>`;
+    r.makers.flatMap(([n, a, b]) => {
+      const its = (r.maker_items || {})[n] || [], open = rxOpen.has("mk:" + n), k = "mk:" + n;
+      return [`<tr class="mkrow" data-mk="${esc(k)}" title="누르면 이 제약사의 품목별 금액을 열고 닫습니다"><td><span class="mkarrow">${open ? "▾" : "▸"}</span> ${esc(n)} <span class="sub">${its.length}품목</span></td>${(mf[n] || []).map(v => `<td class="num fl ${v ? "" : "z"}">${won(v)}</td>`).join("")}<td class="num cur">${won(b)}</td><td class="num">${delta(a, b)}</td></tr>`,
+        ...its.map(([p, fl, ba, th]) => `<tr class="mkitem" data-mkof="${esc(k)}" ${open ? "" : "hidden"}><td>${esc(p)}</td>${fl.map(v => `<td class="num fl ${v ? "" : "z"}">${won(v)}</td>`).join("")}<td class="num cur">${won(th)}</td><td class="num">${delta(ba, th)}</td></tr>`)];
+    }))}</div>`;
   if (r.warnings.length) out += `<div class="card"><h3>rawdata와 대조해 다른 것 ${r.warnings.length}</h3><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
   if (r.notes.length) out += `<div class="card">${rxFold("notes", `참고: 최근 처방전 비고 ${r.notes.length}`, `<ul>${r.notes.map(([m, mk, n]) => `<li>${esc(m)} ${esc(mk)}: ${esc(n)}</li>`).join("")}</ul>`)}</div>`;
   return out;
@@ -726,6 +734,14 @@ function rxHtml() {
   if (!RX) return `<div class="empty">불러오는 중…</div>`;
   return `<div class="rx">${rxInputHtml()}${RX.error ? `<div class="alert">${esc(RX.error)}</div>` : ""}${RX.table ? rxTableHtml() + rxReportHtml() : ""}</div>`;
 }
+document.addEventListener("click", e => {                // 제약사 줄을 누르면 그 아래 품목별 금액을 열고 닫는다(다시 그려도 유지)
+  const m = e.target.closest("tr.mkrow");
+  if (!m) return;
+  const k = m.dataset.mk, open = !rxOpen.has(k);
+  open ? rxOpen.add(k) : rxOpen.delete(k);
+  m.querySelector(".mkarrow").textContent = open ? "▾" : "▸";
+  document.querySelectorAll("tr.mkitem").forEach(t => { if (t.dataset.mkof === k) t.hidden = !open; });
+});
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-rxdo],[data-rxfile],[data-rxremove],[data-rxfix]");
   if (!b) return;

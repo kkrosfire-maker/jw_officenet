@@ -73,6 +73,17 @@ class CompareTest(unittest.TestCase):
         r = run([Entry("640000001", 30.0, 1000.0)], data)
         self.assertEqual(r.makers, [("가제약", 10000.0, 30000.0), ("나제약", 4000.0, 0.0)])
 
+    def test_maker_months_and_items_under_each_maker(self):
+        data = (lines("640000001", [10, 20, 30], product="가정10mg") + lines("640000002", [0, 5, 5], product="가정20mg") +
+                lines("650000001", [4], maker="나제약", product="나정"))
+        r = run([Entry("640000001", 50.0, 1000.0)], data)
+        self.assertEqual(r.maker_months, ["2026-08", "2026-09", "2026-10"])
+        self.assertEqual(r.maker_flow["가제약"], [10000.0, 25000.0, 35000.0])
+        # 품목: [제품, 3개월 금액, 기준 달(10월) 금액, 이번 금액] — 증감(이번-기준) 절댓값 큰 순
+        self.assertEqual(r.maker_items["가제약"], [["가정10mg", [10000, 20000, 30000], 30000, 50000],
+                                                  ["가정20mg", [0, 5000, 5000], 5000, 0]])
+        self.assertEqual(r.maker_items["나제약"], [["나정", [0, 0, 4000], 4000, 0]])
+
     def test_target_month_in_rawdata_is_not_history(self):
         data = lines("640000001", [10, 99])                       # 09월 10, 10월 99
         r = run([Entry("640000001", 20.0, 1000.0)], data, month="2026-10")

@@ -80,6 +80,7 @@ class Report:
     makers: list = field(default_factory=list)          # [(제조사, 기준 달 금액, 이번 금액)]
     maker_months: list = field(default_factory=list)    # 제약사별 표에 보여 줄 과거 달(이번 달은 따로)
     maker_flow: dict = field(default_factory=dict)      # {제조사: [maker_months 순서의 금액]}
+    maker_items: dict = field(default_factory=dict)     # {제조사: [[제품, [maker_months 순서의 금액], 기준 달 금액, 이번 금액]]} 증감 큰 순
     settle: list = field(default_factory=list)          # 품목별 담당자 거래처만 [(담당자, 기준 달 금액, 이번 금액)]
     code_checks: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
@@ -311,6 +312,17 @@ def compare(entries, lines, biz, month, book=None):
     report.maker_months = months[-MAKER_MONTHS:]
     report.maker_flow = {k: [sum(x.amount for x in mine if x.rx_month == m and catalog.group(x.code) == k)
                              for m in report.maker_months] for k, _, _ in report.makers}
+    # 제약사 아래 품목별 금액 — 같은 달 구성(maker_months + 이번 달)과 기준 달·이번 달 금액
+    by_maker = defaultdict(dict)
+    for code in {c for c, _ in amount} | set(items):
+        if code in items or any(amount.get((code, m), 0) for m in report.maker_months):
+            by_maker[catalog.group(code)][code] = [
+                catalog.product(code) or code,
+                [round(amount.get((code, m), 0)) for m in report.maker_months],
+                round(amount.get((code, base), 0)) if base else 0,
+                round(items[code].amount or 0) if code in items else 0]
+    report.maker_items = {k: sorted(v.values(), key=lambda r: (-abs(r[3] - r[2]), r[0]))
+                          for k, v in by_maker.items()}
     if split_client:
         report.settle = totals(lambda code: book.by_code.get(code, "") or "(담당 없음)")
 
