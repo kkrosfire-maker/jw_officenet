@@ -31,8 +31,8 @@ def save_photo(img, source_path, hospital, pharma, rects, month, *, out_dir, led
     result = labeling.render(img, label, rects, stamp)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = labeling.safe_filename(label)
-    if status == ledger_mod.NOSETTLE:      # 정산불가는 번호 대신 이름 뒤에 _정산불가 (겹치면 _정산불가2, 3 ...) — 일반 번호 세기에서 빠진다
-        stem += "_" + ledger_mod.NOSETTLE
+    if status == ledger_mod.NOSETTLE:      # 정산불가는 이름 맨 앞에 정산불가_ (겹치면 끝에 2, 3 ...) — 이름이 달라 일반 번호 세기에서 빠진다
+        stem = ledger_mod.NOSETTLE + "_" + stem
     out = labeling.numbered_path(out_dir, stem, ".jpg")
     if not labeling.save_jpg(result, out):
         raise OSError("JPG 인코딩 실패")

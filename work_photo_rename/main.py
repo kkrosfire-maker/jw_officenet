@@ -97,6 +97,7 @@ class App(TkinterDnD.Tk):
         self._cv_result = None
         self._tk_res = None
         self._current_path = None
+        self._exported = set()        # 이번에 저장(내보낸) 사진 경로 — 목록 헤더의 '저장 N개'
         self._photos = PhotoBook()    # 사진별 작업 기록 (병원·제약사·박스·통계기간·읽은 제약사)
         self._ocr_q = queue.Queue()
         self._memos = MemoStore(MEMO_FILE)
@@ -227,6 +228,7 @@ class App(TkinterDnD.Tk):
             on_reorder=lambda a, b: self._files.move(a, b), on_check=self._schedule_notes_done,
             extra_menu_items=[("원본 복사", lambda i: self._copy_original(i))])
 
+        self._thumb_panel.set_exported(0)
         self._notes = NotesPanel(body, on_edit=self._on_note_edit, on_delete=self._on_pharma_delete, width=NOTES_W)
         self._notes.panel.pack(side="right", fill="y", padx=(4, 0))
         self._pw = tk.PanedWindow(body, orient="horizontal", sashwidth=8, sashrelief="flat", bg="#242424",
@@ -509,13 +511,14 @@ class App(TkinterDnD.Tk):
 
     @staticmethod
     def _edit_info(path):
-        """결과 사진 파일 이름('병원 11월 제약사[2][_정산불가].jpg')에서 옛 병원·처방월·제약사·상태를 읽는다. 읽지 못하면 빈 dict."""
+        """결과 사진 파일 이름('[정산불가_]병원 11월 제약사[2].jpg', 예전 형식 '…제약사_정산불가.jpg' 도 읽는다)에서 옛 병원·처방월·제약사·상태를 읽는다. 읽지 못하면 빈 dict."""
         stem = Path(path).stem
         status = ledger.DONE
-        tail = re.compile("_" + ledger.NOSETTLE + r"\d*$")
-        if tail.search(stem):
-            status = ledger.NOSETTLE
-            stem = tail.sub("", stem)
+        head, tail = ledger.NOSETTLE + "_", re.compile("_" + ledger.NOSETTLE + r"\d*$")
+        if stem.startswith(head):
+            status, stem = ledger.NOSETTLE, stem[len(head):]
+        elif tail.search(stem):
+            status, stem = ledger.NOSETTLE, tail.sub("", stem)
         d = annotate.parse_filename(stem + ".jpg")
         if not d:
             return {}
@@ -831,6 +834,9 @@ class App(TkinterDnD.Tk):
                                 replace=replace, stamp_baked=ph.stamp_baked)
         if replace is not None:
             self._after_replace(path, res.path, hospital, month, pharma, status)
+            path = str(res.path)
+        self._exported.add(path)                           # 저장한 사진 수 (같은 사진을 다시 저장해도 한 장)
+        self._thumb_panel.set_exported(len(self._exported))
         return res
 
     def _after_replace(self, old, new, hospital, month, pharma, status):
@@ -844,6 +850,7 @@ class App(TkinterDnD.Tk):
         if was_checked:
             self._thumb_panel.checked_paths.add(new)
         self._photos.rename(old, new)
+        self._exported.discard(old)
         self._files.replace_path(old, new)
         if self._current_path == old:
             self._current_path = new

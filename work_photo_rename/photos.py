@@ -28,7 +28,7 @@ class Photo:
     ocr_pharma: object = None         # 사진 상단에서 읽은 제약사 글자 (없으면 None)
     edit_src: object = None           # 이미 만든 결과 사진을 불러 수정하는 중이면 {"hospital","month","pharma","status"} (없는 값은 None)
     stamp_baked: bool = False         # 정산불가 도장이 사진에 이미 찍혀 있나 (다시 찍지 않는다)
-    nosettle: bool = False            # 정산불가로 표시했나 (저장할 때 가운데 빨간 글씨 + 파일명 _정산불가 + 엑셀 정산불가)
+    nosettle: bool = False            # 정산불가로 표시했나 (저장할 때 가운데 빨간 글씨 + 파일명 앞 정산불가_ + 엑셀 정산불가)
 
     @property
     def ready(self) -> bool:

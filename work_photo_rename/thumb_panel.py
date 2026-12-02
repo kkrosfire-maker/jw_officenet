@@ -44,6 +44,7 @@ class ThumbPanel:
         self.photos = []     # PhotoImage 참조 유지 (GC 방지)
         self.gen = 0         # 세대 번호 — 구 스레드 콜백 폐기용
         self.cache = {}      # {경로: PhotoImage} — 삭제 후 재구성 시 재디코딩 방지
+        self._exported = None        # 헤더에 같이 보여 줄 저장 개수 (None = 표시 안 함)
         self.checked_paths = set()   # 체크된 파일 경로 — 목록을 다시 구성해도 체크 유지
 
         self.panel = tk.Frame(parent, bg="#1e1e1e", width=panel_w)
@@ -97,6 +98,19 @@ class ThumbPanel:
 
     # ── 재구성 ──────────────────────────────────────────────────────────
 
+    def _update_header(self, n):
+        """'파일 목록  116개 / 저장 19' — 저장(내보낸) 개수는 set_exported 로 알려 준 경우에만 덧붙인다."""
+        if not n:
+            self.hdr.config(text="파일 목록")
+            return
+        extra = f" / 저장 {self._exported}" if self._exported is not None else ""
+        self.hdr.config(text=f"파일 목록  {n}개{extra}")
+
+    def set_exported(self, k):
+        """저장(내보낸) 개수를 헤더에 표시한다. None 이면 표시하지 않는다."""
+        self._exported = k
+        self._update_header(len(self.items))
+
     def rebuild(self, files, current_idx):
         """files 기반으로 패널 전체 재구성 (이미지는 백그라운드 로드)."""
         for w in self.list_frame.winfo_children():
@@ -107,7 +121,7 @@ class ThumbPanel:
         self.all_btn.configure(text="모두선택")
 
         n = len(files)
-        self.hdr.config(text=f"파일 목록  {n}개" if n else "파일 목록")
+        self._update_header(n)
         if not files:
             return
 
@@ -160,7 +174,7 @@ class ThumbPanel:
             it["idx"] -= 1
 
         n = len(self.items)
-        self.hdr.config(text=f"파일 목록  {n}개" if n else "파일 목록")
+        self._update_header(n)
         self.highlight(current_idx)
         self.canvas.update_idletasks()
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

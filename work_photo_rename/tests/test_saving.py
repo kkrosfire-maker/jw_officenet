@@ -121,9 +121,7 @@ class SavePhotoTest(unittest.TestCase):
         names = [self._save(pharma="제뉴원사이언스", source=f"{i}.png", status=st).path.stem
                  for i, st in enumerate([ledger.DONE, ledger.NOSETTLE, ledger.DONE, ledger.NOSETTLE, ledger.NOSETTLE])]
         base = "다솜의원 10월 제뉴원사이언스"
-        self.assertEqual([n.replace("다솜의원 10월 ", "") for n in names],
-                         ["제뉴원사이언스", "제뉴원사이언스_정산불가", "제뉴원사이언스2",
-                          "제뉴원사이언스_정산불가2", "제뉴원사이언스_정산불가3"])      # 정산불가는 일반 번호를 쓰지 않는다
+        self.assertEqual(names, [base, "정산불가_" + base, base + "2", "정산불가_" + base + "2", "정산불가_" + base + "3"])      # 정산불가는 일반 번호를 쓰지 않는다
         self._wait()
 
     def test_hidden_pharma_returns_after_saving_it_again(self):
