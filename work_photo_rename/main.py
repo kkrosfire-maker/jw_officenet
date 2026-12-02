@@ -1,5 +1,6 @@
 """통계 사진 문구 삽입 프로그램: 사진 하단에 '병원명 월 제약사명' 문구 + 빨간 박스 → 가로 2500px JPG."""
 import datetime
+import re
 import os
 import queue
 import shutil
@@ -11,14 +12,16 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import cv2
-from PIL import Image, ImageTk
+from PIL import Image, ImageGrab, ImageTk
 from tkinterdnd2 import TkinterDnD, DND_FILES
 
+import annotate
 import closing
 import criteria
 import handoff
 import labeling
 import names
+from names import clean_pharma
 import ledger
 import period_check
 import rxmonth
@@ -442,10 +445,14 @@ class App(TkinterDnD.Tk):
         if img is None:
             messagebox.showerror("오류", "이미지를 읽을 수 없습니다.")
             return
-        self._current_path, self._cv_img = path, img
-        self._history.clear()
         ph = self._photos.get(path)
         first_open = not ph.opened
+        if labeling.has_label_band(img):                   # 이미 만든 결과 사진: 하단 문구 띠를 떼고 문구를 다시 쓸 수 있게 연다
+            img = labeling.strip_label_band(img)
+            if ph.edit_src is None:
+                ph.edit_src = self._edit_info(path)
+        self._current_path, self._cv_img = path, img
+        self._history.clear()
         self._hospital_var.set(ph.hospital)
         self._pharma_var.set(ph.pharma)
         self._month_var.set(ph.month or self._default_month_label())      # 처방월은 사진마다 따로 (처음 여는 사진은 지난달)
@@ -462,6 +469,18 @@ class App(TkinterDnD.Tk):
                 else:
                     self._on_hospital_pick()
                 guessed = f"파일명에서 병원명 입력: {h}" + (f" / {p}" if p else "")
+        if first_open and ph.edit_src:                     # 수정 모드: 파일 이름 그대로를 입력칸에 (추측·자동입력보다 우선)
+            e = ph.edit_src
+            if e.get("hospital"):
+                self._hospital_var.set(e["hospital"])
+            if e.get("month") and e["month"] in MONTHS:
+                self._month_var.set(e["month"])
+            if e.get("pharma"):
+                self._pharma_var.set(e["pharma"])
+            if e.get("status") == ledger.NOSETTLE:
+                ph.nosettle = ph.stamp_baked = True
+                self._set_nosettle(True)
+            guessed = "이미 만든 사진: 문구 띠를 떼고 불러옴 — 고쳐서 저장하면 옛 파일은 지워지고 엑셀 줄도 바로잡습니다"
         self._canvas.show(img)
         self._canvas.set_rects(ph.rects)
         self._refresh_pharma_candidates()
@@ -487,6 +506,39 @@ class App(TkinterDnD.Tk):
         self._files.select(i)
         self._thumb_panel.canvas.focus_set()      # 목록을 눌렀으니 Delete는 파일 삭제용이 된다
 
+    @staticmethod
+    def _edit_info(path):
+        """결과 사진 파일 이름('병원 11월 제약사[2][_정산불가].jpg')에서 옛 병원·처방월·제약사·상태를 읽는다. 읽지 못하면 빈 dict."""
+        stem = Path(path).stem
+        status = ledger.DONE
+        tail = re.compile("_" + ledger.NOSETTLE + r"\d*$")
+        if tail.search(stem):
+            status = ledger.NOSETTLE
+            stem = tail.sub("", stem)
+        d = annotate.parse_filename(stem + ".jpg")
+        if not d:
+            return {}
+        return {"hospital": d["hospital"], "month": d["month"], "pharma": clean_pharma(d["pharma"]), "status": status}
+
+    def _paste_from_clipboard(self):
+        """시스템 클립보드의 파일(탐색기에서 복사)·그림(캡처)을 파일 목록에 추가한다. 추가했으면 개수, 없으면 0."""
+        try:
+            clip = ImageGrab.grabclipboard()
+        except Exception:
+            return 0
+        if isinstance(clip, list):
+            imgs = [str(f) for f in clip if Path(f).suffix.lower() in IMAGE_EXT]
+            if imgs:
+                self._files.add_files(imgs)
+            return len(imgs)
+        if isinstance(clip, Image.Image):
+            self._copy_dir.mkdir(parents=True, exist_ok=True)
+            dest = self._copy_dir / f"붙여넣기_{datetime.datetime.now():%H%M%S_%f}.png"
+            clip.convert("RGB").save(dest)
+            self._files.add_files([str(dest)])
+            return 1
+        return 0
+
     def _on_ctrl_key(self, event):
         """Ctrl+C: 선택한 박스 복사 / Ctrl+V: 복사한 박스를 사진 한가운데에 붙임.
         글자 입력칸에서는 Shortcuts 가 걸러 주므로 원래의 복사·붙여넣기가 된다. 한글 자판에서도 되게 키코드(C=67, V=86)로 판별."""
@@ -495,9 +547,14 @@ class App(TkinterDnD.Tk):
         if event.keycode == 67:
             n = self._canvas.copy_selected()
             if n:
+                self.clipboard_clear()                 # 박스를 복사하면 시스템 클립보드는 비워, 이어지는 Ctrl+V 가 박스 붙여넣기가 되게
                 self._st.config(text=f"박스 {n}개 복사 — Ctrl+V로 가운데에 붙여넣기")
                 return "break"
         elif event.keycode == 86:
+            n = self._paste_from_clipboard()           # 복사해 둔 사진 파일·캡처가 있으면 목록에 추가
+            if n:
+                self._st.config(text=f"클립보드에서 사진 {n}장 추가")
+                return "break"
             if self._cv_img is None:
                 return None
             n = self._canvas.paste()
@@ -650,8 +707,9 @@ class App(TkinterDnD.Tk):
         label = self._label()
         self._label_lbl.config(text=label or "")
         text = label or "(병원명 / 제약사명을 입력하세요)"
+        baked = self._photos.get(self._current_path).stamp_baked if self._current_path else False
         self._cv_result = labeling.render(self._cv_img, text, self._canvas.get_rects(),
-                                          ledger.NOSETTLE if self._nosettle else None)
+                                          ledger.NOSETTLE if self._nosettle and not baked else None)
         self._render_result()
 
     def _render_result(self):
@@ -762,10 +820,32 @@ class App(TkinterDnD.Tk):
     def _save_one(self, path, img, hospital, pharma, rects, status=ledger.DONE, month=None):
         """사진 한 장 저장 (JPG + 장부 반영 맡기기). 순서는 saving.save_photo. (저장 경로, 엑셀 상태 문구)를 돌려준다."""
         place = self._place()
-        return saving.save_photo(img, path, hospital, pharma, rects, month or self._month_var.get(),
-                                 out_dir=place.jpg_dir, work=place.work, previous=place.previous,
-                                 ledger=self._ledger, settings=self._settings, status=status,
-                                 note=self._note_for_save(hospital, pharma, month or self._month_var.get()))
+        ph = self._photos.get(path)
+        replace = dict(ph.edit_src, path=path) if ph.edit_src is not None else None      # 이미 만든 사진을 고치는 중
+        month = month or self._month_var.get()
+        res = saving.save_photo(img, path, hospital, pharma, rects, month,
+                                out_dir=place.jpg_dir, work=place.work, previous=place.previous,
+                                ledger=self._ledger, settings=self._settings, status=status,
+                                note=self._note_for_save(hospital, pharma, month),
+                                replace=replace, stamp_baked=ph.stamp_baked)
+        if replace is not None:
+            self._after_replace(path, res.path, hospital, month, pharma, status)
+        return res
+
+    def _after_replace(self, old, new, hospital, month, pharma, status):
+        """고쳐 저장한 뒤: 목록·기록이 새 파일을 가리키게 하고, 다시 고쳐 저장하면 이 파일을 바꾸도록 옛 이름 정보를 갱신한다."""
+        new = str(new)
+        ph = self._photos.get(old)
+        ph.edit_src = {"hospital": hospital, "month": month, "pharma": pharma, "status": status}
+        ph.stamp_baked = ph.stamp_baked or status == ledger.NOSETTLE
+        was_checked = old in self._thumb_panel.checked_paths
+        self._thumb_panel.checked_paths.discard(old)
+        if was_checked:
+            self._thumb_panel.checked_paths.add(new)
+        self._photos.rename(old, new)
+        self._files.replace_path(old, new)
+        if self._current_path == old:
+            self._current_path = new
 
     def _note_for_save(self, hospital, pharma, month):
         """저장하는 줄의 특이사항 칸에 옮길 글자: 패널에 보이는 메모(지웠으면 빈 글자) > 패널에 없는 병원이면 장부의 이월 메모.

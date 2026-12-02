@@ -485,6 +485,57 @@ def carry_note(old, rx_month, input_month):
     return old if new in old else f"{old} / {new}"
 
 
+def fix_row(path, old, hospital, month, year, pharma, input_month=None, manager_hint=None, status=DONE, note=None):
+    """이미 만든 사진을 고쳐 저장했을 때, 틀린 이름(old=(병원, 처방월, 제약사))으로 기록된 줄을 바로잡는다.
+    - 새 이름의 미완료 줄이 있으면 그 줄을 status 로 바꾸고, 틀린 줄은 미처리(상태 비움)로 되돌린다.
+    - 없으면 틀린 줄의 병원·처방월·제약사를 새 이름으로 고친다 (줄 수는 그대로).
+    - 틀린 줄을 못 찾으면(다른 달 엑셀 등) 보통 저장처럼 mark_done.
+    반환: ("updated"|"added", 줄 번호)."""
+    oh, om, op = old
+    wb = openpyxl.load_workbook(path)
+    try:
+        ws = _sheet(wb)
+        sc = Schema.of(ws)
+        old_row = new_free = None
+        for r in range(2, ws.max_row + 1):
+            host = ws.cell(r, sc.hospital).value
+            if not host:
+                continue
+            if (hospital_key(str(host).strip()) == hospital_key(oh) and rxmonth.same(_text(ws, r, sc.rx_month), om)
+                    and _year_matches(ws, sc, r, year) and norm(clean_pharma(_text(ws, r, sc.pharma))) == norm(op)
+                    and ws.cell(r, sc.status).value in FINISHED):
+                old_row = r                                   # 가장 아래(최근) 줄
+            if (hospital_key(str(host).strip()) == hospital_key(hospital) and rxmonth.same(_text(ws, r, sc.rx_month), month)
+                    and _year_matches(ws, sc, r, year) and norm(clean_pharma(_text(ws, r, sc.pharma))) == norm(pharma)
+                    and ws.cell(r, sc.status).value not in FINISHED and new_free is None):
+                new_free = r
+        if old_row is None:
+            wb.close()
+            return mark_done(path, hospital, month, year, pharma, input_month, manager_hint, status, note)
+        same_name = (hospital_key(oh) == hospital_key(hospital) and rxmonth.same(om, month) and norm(op) == norm(pharma))
+        if new_free is not None and not same_name:
+            row = new_free
+            ws.cell(old_row, sc.status).value = None
+            ws.cell(old_row, sc.mark).value = None
+            if not ws.cell(row, sc.input_month).value and input_month:
+                ws.cell(row, sc.input_month).value = input_month
+        else:
+            row = old_row
+            if not same_name:
+                ws.cell(row, sc.hospital).value = hospital
+                ws.cell(row, sc.rx_month).value = month
+                ws.cell(row, sc.pharma).value = pharma
+        ws.cell(row, sc.status).value = status
+        ws.cell(row, sc.mark).value = 1
+        if note is not None:
+            ws.cell(row, sc.note).value = note.strip() or None
+        wb.calculation.fullCalcOnLoad = True
+        _save_safely(wb, path)
+        return ("updated", row)
+    finally:
+        wb.close()
+
+
 def set_status(path, month, manager, hospital, pharma, status):
     """입력월이 `month`월이고 (담당자·병원·제약사)가 같은 줄 중 아직 처리 안 된 줄의 상태를 status로 바꾼다 (I열=1,
     통계이월이면 특이사항도). 반환: 바꾼 줄 수. 엑셀이 열려 있어 못 쓰면 PermissionError."""
@@ -723,8 +774,9 @@ class Ledger:
                 pass
 
     # 쓰기 (백그라운드)
-    def record_done(self, photo, hospital, month, year, pharma, input_month, status=DONE, note=None):
-        """사진 한 장을 입력완료(또는 정산불가)로 반영하도록 맡긴다. 이미 같은 내용으로 반영했으면 False."""
+    def record_done(self, photo, hospital, month, year, pharma, input_month, status=DONE, note=None, old=None):
+        """사진 한 장을 입력완료(또는 정산불가)로 반영하도록 맡긴다. 이미 같은 내용으로 반영했으면 False.
+        old=(병원, 처방월, 제약사): 이미 만든 사진을 고친 것이면 틀린 이름의 줄을 바로잡는다 (fix_row)."""
         key = (hospital, month, pharma, status)
         self.hidden.discard(memo_key(hospital, pharma))      # 지웠던 제약사도 새로 저장하면 다시 목록에 나타난다
         if self._marked.get(photo) == key:
@@ -732,7 +784,7 @@ class Ledger:
         self._marked[photo] = key
         mgr = self._master.manager_of(hospital) if self._master else None
         self.pending += 1
-        self._jobs.put(("done", photo, key, self.work, year, input_month, (mgr, note, self.previous)))
+        self._jobs.put(("done", photo, key, self.work, year, input_month, (mgr, note, self.previous, old)))
         return True
 
     def set_note(self, hospital, pharma, text):
@@ -788,12 +840,15 @@ class Ledger:
                     self._events.put(("note", None, None, None))
                 else:
                     hospital, month, pharma, status = key
-                    mgr, note, previous = mgr
+                    mgr, note, previous, old = mgr
                     if not work.exists():
                         work.parent.mkdir(parents=True, exist_ok=True)
                         source = previous if previous and previous.exists() else _carry_source(self.base, work)
                         create_work_file(str(source), str(work), input_month)   # 이번 달 정산분(없으면 전월분 복사)으로 시작
-                    result = mark_done(str(work), hospital, month, year, pharma, input_month, mgr, status, note)
+                    if old:
+                        result = fix_row(str(work), old, hospital, month, year, pharma, input_month, mgr, status, note)
+                    else:
+                        result = mark_done(str(work), hospital, month, year, pharma, input_month, mgr, status, note)
                     self._events.put(("done", photo, key, (result, MasterExcel(str(work)))))
             except PermissionError:
                 self._events.put(("error", photo, key, f"{Path(work).name} 이(가) 열려 있습니다. 닫고 다시 저장하세요."))

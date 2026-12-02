@@ -75,6 +75,17 @@ class FileListController:
         self._panel.rebuild(self.files, self.index)
         self._panel.scroll_to(self.index)
 
+    def replace_path(self, old, new):
+        """목록의 old 파일을 new 경로로 바꾼다 (보던 위치·스크롤 유지, 다시 불러오지 않음). 고쳐 저장하면서 파일 이름이 바뀔 때 쓴다."""
+        if old not in self.files:
+            return
+        self.files[self.files.index(old)] = new
+        self._panel.forget_cache(old)
+        y = self._panel.canvas.yview()[0]
+        self._panel.rebuild(self.files, self.index)
+        self._panel.canvas.update_idletasks()
+        self._panel.canvas.yview_moveto(y)
+
     def select(self, idx: int):
         """썸네일 클릭 또는 ◀▶ 로 파일 이동 — 저장 없이 전환."""
         if not self.files or not (0 <= idx < len(self.files)):

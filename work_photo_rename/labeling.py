@@ -82,6 +82,23 @@ def add_label_band(img, text):
     return cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
 
 
+def has_label_band(img) -> bool:
+    """이 프로그램이 이미 만든 결과 사진인가: 가로 2500px 이고 맨 아래 245px 가 글자가 든 흰 띠."""
+    h, w = img.shape[:2]
+    if w != TARGET_W or h <= BAND_H + 200:
+        return False
+    gray = cv2.cvtColor(img[h - BAND_H:], cv2.COLOR_BGR2GRAY)
+    white = gray >= 235
+    # 글자는 띠 가운데에만 있다: 위·아래 가장자리 줄과 좌우 가장자리 열은 거의 전부 흰색이어야 하고, 안에는 글자(어두운 점)가 있어야 한다
+    edges = np.concatenate([white[:25].ravel(), white[-25:].ravel(), white[:, :40].ravel(), white[:, -40:].ravel()])
+    return edges.mean() >= 0.995 and np.count_nonzero(gray < 110) >= 400
+
+
+def strip_label_band(img):
+    """결과 사진에서 하단 문구 띠를 잘라 낸다 (박스·도장은 사진에 이미 그려져 있어 그대로 남는다)."""
+    return img[:img.shape[0] - BAND_H].copy()
+
+
 def add_center_stamp(img, text, size=FONT_SIZE * 2, color=(255, 0, 0)):
     """사진 한가운데에 빨간 글씨를 찍는다 (기본 크기 = 하단 문구의 2배). color는 RGB."""
     h, w = img.shape[:2]

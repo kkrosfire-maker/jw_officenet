@@ -26,6 +26,8 @@ class Photo:
     period: object = None             # OCR로 읽은 ((년,월,일),(년,월,일)); None=못 읽음
     period_read: bool = False         # OCR이 끝났는가 (False면 아직 안 읽음)
     ocr_pharma: object = None         # 사진 상단에서 읽은 제약사 글자 (없으면 None)
+    edit_src: object = None           # 이미 만든 결과 사진을 불러 수정하는 중이면 {"hospital","month","pharma","status"} (없는 값은 None)
+    stamp_baked: bool = False         # 정산불가 도장이 사진에 이미 찍혀 있나 (다시 찍지 않는다)
     nosettle: bool = False            # 정산불가로 표시했나 (저장할 때 가운데 빨간 글씨 + 파일명 _정산불가 + 엑셀 정산불가)
 
     @property
@@ -55,6 +57,13 @@ class PhotoBook:
             ph.month = month
         if nosettle is not None:
             ph.nosettle = bool(nosettle)
+
+    def rename(self, old, new):
+        """사진 파일이 새 경로로 바뀌었을 때(고쳐 저장) 기록을 그대로 옮긴다."""
+        ph = self._photos.pop(old, None)
+        if ph is not None:
+            ph.path = new
+            self._photos[new] = ph
 
     def copy_of(self, src, dst):
         """src 사진의 복사본(dst) 기록: 병원명·통계기간·박스(같은 위치)를 이어받고, 제약사는 비운다 (같은 원본으로 다른 통계를 만들 용도)."""
