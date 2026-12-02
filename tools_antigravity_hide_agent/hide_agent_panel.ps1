@@ -5,7 +5,10 @@
 # Restart Antigravity after running.
 
 $ErrorActionPreference = 'Stop'
-$app  = Join-Path $env:LOCALAPPDATA 'Programs\Antigravity IDE\resources\app'
+$root = Join-Path $env:LOCALAPPDATA 'Programs\Antigravity IDE'
+# Since the 2026-11 update the app lives in "_\resources\app"; older layout was "resources\app".
+$app  = Join-Path $root '_\resources\app'
+if (-not (Test-Path -LiteralPath (Join-Path $app 'product.json'))) { $app = Join-Path $root 'resources\app' }
 $js   = Join-Path $app 'out\vs\workbench\workbench.desktop.main.js'
 $prod = Join-Path $app 'product.json'
 $utf8 = New-Object System.Text.UTF8Encoding($false)

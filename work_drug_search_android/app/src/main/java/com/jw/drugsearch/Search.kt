@@ -12,9 +12,10 @@ enum class Field(val label: String) {
 }
 
 enum class SortMode(val label: String, val desc: String) {
-    Ingredient("성분순", "성분 → 약가↑ → 요율↓"),
-    Price("약가순", "약가 낮은 순"),
-    Rate("요율순", "요율 높은 순"),
+    Name("제품명","제품명 가나다 순"),
+    Ingredient("성분", "성분 → 약가↑ → 요율↓"),
+    Price("약가", "약가 낮은 순"),
+    Rate("요율", "요율 높은 순"),
 }
 
 fun Row.valueOf(f: Field): String? = when (f) {
@@ -136,6 +137,7 @@ val DefaultComparator = Comparator<Row> { a, b ->
 }
 
 fun sortRows(rows: List<Row>, mode: SortMode): List<Row> = when (mode) {
+    SortMode.Name -> rows.sortedWith(compareBy<Row> { it.displayProduct ?: it.product ?: "" }.then(DefaultComparator))
     SortMode.Ingredient -> rows.sortedWith(DefaultComparator)
     // 약가순/요율순: 값이 없는 행은 맨 아래, 같은 값끼리는 기본 정렬 순서
     SortMode.Price -> rows.sortedWith(compareBy<Row> { priceKey(it) }.then(DefaultComparator))

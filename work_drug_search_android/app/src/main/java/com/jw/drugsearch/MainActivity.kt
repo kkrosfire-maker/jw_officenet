@@ -155,6 +155,8 @@ fun DrugApp(activity: MainActivity) {
     var lastKeyword by remember { mutableStateOf("") }
     var targetMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
+    var companyFilter by remember { mutableStateOf<String?>(null) }
+    var companyAsk by remember { mutableStateOf<String?>(null) }
 
     // 체크(선택) 모드: 켜져 있으면 이미지 저장·클립보드 복사·공유가 체크한 카드만 내보낸다. 꺼져 있으면 전체.
     var selectMode by remember { mutableStateOf(false) }
@@ -174,10 +176,13 @@ fun DrugApp(activity: MainActivity) {
     }
 
     // 정렬은 결과가 있을 때 바로 적용된다
-    val shown = remember(results, sortMode) { results?.let { sortRows(it, sortMode) } }
+    val shown = remember(results, sortMode, companyFilter) {
+        results?.let { r -> sortRows(companyFilter?.let { c -> r.filter { it.company == c } } ?: r, sortMode) }
+    }
 
-    // 새 검색이면 체크 모드를 풀고 목록 맨 위로
-    LaunchedEffect(results) {
+    // 새 검색이면 제약사 필터·체크 모드를 풀고 목록 맨 위로
+    LaunchedEffect(results) { companyFilter = null }
+    LaunchedEffect(results, companyFilter) {
         selectMode = false
         checked = emptySet()
         notesOpen = emptySet()
@@ -389,6 +394,20 @@ fun DrugApp(activity: MainActivity) {
                         if (shown == null) "요율표 검색" else "검색 결과 ${shown.size}건",
                         fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink,
                     )
+                    companyFilter?.let { c ->
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .background(Green100, RoundedCornerShape(10.dp))
+                                .clickable { companyFilter = null }
+                                .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(c, fontSize = 12.sp, color = Green900, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(" ✕", fontSize = 12.sp, color = Green900)
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     if (!shown.isNullOrEmpty()) {
                         HeaderChip("선택") { selectMode = true; checked = emptySet() }
@@ -449,6 +468,21 @@ fun DrugApp(activity: MainActivity) {
                 }
             }
 
+            companyAsk?.let { c ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { companyAsk = null },
+                    title = { Text("해당 제약사 제품만 표시합니다.", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                    text = { Text(c, color = Green700, fontWeight = FontWeight.SemiBold) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { companyFilter = c; companyAsk = null }) { Text("확인", color = Green900) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { companyAsk = null }) { Text("취소", color = Muted) }
+                    },
+                    containerColor = Color.White,
+                )
+            }
+
             // ---------- 결과 목록 ----------
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -472,6 +506,7 @@ fun DrugApp(activity: MainActivity) {
                                         checked = if (row.id in checked) checked - row.id else checked + row.id
                                     },
                                     onEnterSelect = { enterSelectMode(row) },
+                                    onCompanyClick = { c -> companyAsk = c },
                                     onToggleNote = {
                                         notesOpen = if (row.id in notesOpen) notesOpen - row.id else notesOpen + row.id
                                     },
@@ -715,6 +750,7 @@ private fun PriceBadge(text: String, bg: Color, fg: Color) {
 private fun RowCard(
     row: Row, visible: Set<Field>, selectMode: Boolean, isChecked: Boolean, noteOpen: Boolean,
     onToggleCheck: () -> Unit, onEnterSelect: () -> Unit, onToggleNote: () -> Unit,
+    onCompanyClick: (String) -> Unit = {},
 ) {
     // 제목은 표시 중인 항목 중 제품명 > 성분 > 대조의약품 > 제약사명 > 보험코드 순으로 첫 번째
     val titleField = row.titleField(visible)
@@ -805,6 +841,13 @@ private fun RowCard(
                             Row {
                                 Text(k, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.width(4.dp))
+                                if (k == "제약사명" && !selectMode) {
+                                    Text(
+                                        v, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                        modifier = Modifier.clickable { onCompanyClick(v) },
+                                    )
+                                } else
                                 Text(v, color = color, fontSize = 12.sp, fontWeight = if (color == Green700) FontWeight.SemiBold else FontWeight.Normal)
                             }
                         }
