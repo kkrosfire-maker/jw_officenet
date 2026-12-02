@@ -695,6 +695,13 @@ class Ledger:
             self._master.hidden = self.hidden            # 항상 최신 '지운 목록'을 따르게 한다
         return self._master
 
+    def is_new_pair(self, hospital, pharma):
+        """기본파일 이력에 그 병원×제약사 조합이 없으면 True (이번 달 작업본에만 있는 것도 새것으로 본다). 기본파일을 못 읽었으면 False."""
+        if not self._base_master:
+            return False
+        k = memo_key(hospital, pharma)
+        return not any(memo_key(r["hospital"], r["pharma"]) == k for r in self._base_master.rows)
+
     def load(self):
         """기본파일을 (다시) 읽는다. 실패하면 예외."""
         self._base_master = MasterExcel(str(self.base))

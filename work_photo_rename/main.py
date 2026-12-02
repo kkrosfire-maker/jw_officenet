@@ -15,8 +15,10 @@ from PIL import Image, ImageTk
 from tkinterdnd2 import TkinterDnD, DND_FILES
 
 import closing
+import criteria
 import handoff
 import labeling
+import names
 import ledger
 import period_check
 import rxmonth
@@ -244,6 +246,9 @@ class App(TkinterDnD.Tk):
                                      highlightthickness=1, highlightbackground="#3a3a3a")
         self._res_canvas.pack(fill="both", expand=True)
         self._res_canvas.bind("<Configure>", lambda e: self._render_result())
+        self._screen_lbl = tk.Label(right, text="", fg="#ff4d4d", bg="#1a1a1a", justify="left", anchor="w",
+                                    font=("Malgun Gothic", 11, "bold"), padx=8, pady=4)   # 새 병원×제약사 조합 알림
+        self._criteria = criteria.Criteria()
 
         self._st = tk.Label(self, text="사진을 열거나 창에 드래그 & 드롭하세요.", bg="#2e2e2e", fg="#888",
                             anchor="w", font=("Segoe UI", 9), padx=8, pady=4)
@@ -284,7 +289,7 @@ class App(TkinterDnD.Tk):
         """후보(병원·제약사)와 특이사항 패널을 현재 이력으로 갱신."""
         master = self._ledger.master
         work = self._ledger.work
-        self._hospital_cb.set_candidates(master.hospitals())
+        self._hospital_cb.set_candidates(sorted(master.hospitals(), key=names.sort_key))   # 가나다순
         self._refresh_pharma_candidates()
         self._excel_lbl.config(text=f"엑셀: {work.name if work and work.exists() else BASE_EXCEL.name}"
                                     f"  (병원 {len(master.hospitals())}곳)")
@@ -606,7 +611,19 @@ class App(TkinterDnD.Tk):
         self._update_warn()
         self._schedule_apply()
 
+    def _update_screening(self):
+        """기본파일에 없던 병원×제약사면 결과 화면 왼쪽 위에 '스크리닝 필요' 안내를 띄운다."""
+        h, p = self._hospital_var.get().strip(), self._pharma_var.get().strip()
+        if h and p and self._ledger.is_new_pair(h, p):
+            mn, per = self._criteria.info(p)
+            self._screen_lbl.config(text=f"[스크리닝 필요]\n스크리닝 필요 : {p}, 최소금액 {mn}, 신규기간 {per}")
+            self._screen_lbl.place(x=6, y=6, anchor="nw")
+            self._screen_lbl.lift()
+        else:
+            self._screen_lbl.place_forget()
+
     def _on_text_change(self, *a):
+        self._update_screening()
         if self._master and self._hospital_var.get().strip() != getattr(self, "_cand_for", None):
             self._cand_for = self._hospital_var.get().strip()
             self._refresh_pharma_candidates()
