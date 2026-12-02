@@ -47,3 +47,6 @@ node_modules/
 screenshots/
 .vscode/
 *.zip
+
+# 통계 비교 기록(병원별 처방 비교 결과 — 공개 저장소에 올리지 않는다)
+**/통계비교_기록/

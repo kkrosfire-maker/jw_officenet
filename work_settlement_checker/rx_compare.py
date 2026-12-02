@@ -11,6 +11,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
+import rx_history
 import store
 
 if not getattr(sys, "frozen", False):
@@ -324,7 +325,22 @@ class RxApi:
         self._rx, self._rx_on = Session(), False
 
     def _rx_result(self, result=None):
-        return dict(result or dict(ok=True), state=self._rx.state())
+        state = self._rx.state()
+        try:
+            rx_history.save(state)               # 비교가 끝난 결과는 기록 폴더에 남긴다(실패해도 비교는 계속)
+        except OSError:
+            pass
+        return dict(result or dict(ok=True), state=state, history=rx_history.items())
+
+    def rx_history(self):
+        return dict(ok=True, history=rx_history.items())
+
+    def rx_load(self, ident):
+        """기록을 눌러 불러오기 — 저장해 둔 결과 그대로. 지금 작업 중인 캡처는 건드리지 않는다."""
+        record = rx_history.load(ident)
+        if record is None:
+            return dict(ok=False, error="기록을 읽지 못했습니다(파일이 지워졌거나 깨졌습니다).", history=rx_history.items())
+        return dict(ok=True, record=record, history=rx_history.items())
 
     def rx_active(self, on):
         """비교 탭이 열려 있는가 — 창에 놓은 그림을 캡처로 받을지 정한다."""

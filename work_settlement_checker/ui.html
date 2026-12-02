@@ -197,6 +197,17 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx tr.redrow td.fl.z{color:#e7a9a4}
 .rx tr.redrow td.nopx{background:var(--late-soft)}
 .rx .sub{font-size:13px}
+.rx{min-width:0}
+.rx .tscroll{overflow-x:auto;max-width:100%;padding-bottom:4px}
+.rx .tscroll>table{min-width:max-content}
+.body.rxside{grid-template-columns:minmax(0,1fr) 330px}
+.hist{flex:1;min-height:0;overflow:auto;padding:0 4px 16px 0}
+.hist .hint{color:var(--sub);font-size:12px;margin:0 0 8px}
+.hrow{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 12px;margin-bottom:6px;cursor:pointer}
+.hrow:hover{background:var(--brand-soft)} .hrow.on{border-color:var(--brand);border-width:2px;padding:8px 11px}
+.hrow b{font-size:15px} .hrow .l2{font-size:13px;color:var(--sub);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
+.hrow .warn{color:var(--late);font-weight:700}
+.viewing{background:var(--brand-soft);border:1px solid var(--g3);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:700;color:var(--brand)}
 .rx tr.mkrow{cursor:pointer} .rx tr.mkrow:hover td{background:var(--brand-soft)}
 .rx .mkarrow{display:inline-block;width:14px;color:var(--sub)}
 .rx tr.mkitem td{background:#f6f8f6;font-size:14px} .rx tr.mkitem td:first-child{padding-left:34px}
@@ -502,13 +513,14 @@ function render() {
   renderHead();
   document.body.classList.toggle("rx", tab === "rx");
   if (tab === "rx") {                                    // 통계 비교는 마감표·작업 엑셀과 따로 움직인다
-    $("#main").innerHTML = rxHtml(); $("#body").classList.remove("open"); $("#side").innerHTML = ""; return;
+    $("#main").innerHTML = rxHtml(); $("#body").classList.add("open", "rxside"); $("#side").innerHTML = rxHistoryHtml(); return;
   }
   let html = "";
   if (S.error) html += `<div class="alert">${esc(S.error)} <button onclick="pickFile()">엑셀 직접 선택</button> <span style="color:var(--sub)">또는 엑셀 파일을 이 창에 끌어다 놓으세요</span></div>`;
   if (!S.has_deadlines) html += `<div class="alert info">${S.year}년 ${S.month}월 마감표가 아직 없습니다. 위의 <b>마감표 이미지 불러오기</b>를 누르거나, 이미지를 이 창에 끌어다 놓으세요.</div>`;
   html += tab === "cal" ? calHtml() : tab === "mgr" ? mgrHtml() : fixHtml();
   $("#main").innerHTML = html;
+  $("#body").classList.remove("rxside");
   $("#body").classList.toggle("open", !!F && tab !== "fix");
   const gkey = d => { const p = []; for (let e = d; e && e.matches && e.matches("details.g"); e = e.parentElement) p.unshift(e.querySelector(":scope > summary").textContent.replace(/\s+/g, " ").trim()); return p.join(">"); };
   const sideId = F ? JSON.stringify([F, order, tab]) : "";
@@ -637,18 +649,20 @@ $("#btnImport").onclick = async () => {
 
 /* ---------- 통계 비교 (입력 화면 캡처 ↔ 과거 처방) ---------- */
 let RX = null, rxBusy = false;
+let RXHIST = [], RXVIEW = null;                          // 저장된 기록 목록 / 지금 불러 보고 있는 기록
 const rxOpen = new Set();                               // 펼쳐 둔 접기 목록
-const won = v => v == null ? "?" : Math.round(v).toLocaleString("ko-KR");
+const won = v => v == null ? "?" : Math.round(v).toLocaleString("ko-KR") + "원";      // 금액은 항상 원을 붙인다
 const num = v => v == null ? "?" : v.toLocaleString("ko-KR", {maximumFractionDigits: 2});
 function delta(before, after) {
   const d = Math.round(after - before), p = before ? ` (${d >= 0 ? "+" : ""}${Math.round(d / before * 100)}%)` : "";
-  return `<span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${won(d)}원${p}</span>`;
+  return `<span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${won(d)}${p}</span>`;
 }
-function onRxStart() { document.body.classList.remove("dragging"); if (tab === "rx") toast("캡처를 읽는 중입니다…", 20000); }
+function onRxStart() { RXVIEW = null; document.body.classList.remove("dragging"); if (tab === "rx") toast("캡처를 읽는 중입니다…", 20000); }
 async function onRxResult(r) {                           // 붙여넣기·끌어다 놓기·버튼의 공통 결과 (파이썬이 직접 부르기도 한다)
   document.body.classList.remove("dragging"); $("#toast").style.display = "none";
   if (!r) return;
   if (r.state) RX = r.state;
+  if (r.history) RXHIST = r.history;
   if (tab === "rx") render();
   if (r.cancelled) return;
   if (r.different) {
@@ -658,13 +672,14 @@ async function onRxResult(r) {                           // 붙여넣기·끌어
 }
 async function rxAct(name, ...args) {
   if (rxBusy) return; rxBusy = true;
+  if (name !== "rx_state") RXVIEW = null;
   const slow = setTimeout(() => toast("읽는 중입니다…", 20000), 400);
   try { const r = await call(name, ...args); clearTimeout(slow); await onRxResult(r); }
   catch (e) { toast(`처리하지 못했습니다: ${e}`, 9000); }
   finally { clearTimeout(slow); rxBusy = false; }
 }
 const productCells = (i, images) => `<td>${i.product ? esc(i.product) : `${images && images[i.code] ? `<img class="snip" alt="" src="${images[i.code]}"> ` : ""}<span class="sub">${esc(i.code)} (rawdata에 없음)</span>`}${i.settle_manager ? ` <span class="tag">${esc(i.settle_manager)}</span>` : ""}</td><td class="maker">${esc(i.maker)}</td>`;
-const rxTable = (head, rows) => rows.length ? `<table><tr>${head}</tr>${rows.join("")}</table>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+const rxTable = (head, rows) => rows.length ? `<div class="tscroll"><table><tr>${head}</tr>${rows.join("")}</table></div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
 const rxFold = (key, title, body) => `<details data-fold="${key}" ${rxOpen.has(key) ? "open" : ""}><summary>${title}</summary>${body}</details>`;
 function rxInputHtml() {
   const file = (kind, label, f) => `<span class="sub">${label}: <b title="${esc(f ? f.path : "")}">${f ? esc(f.name) : "못 찾음"}</b></span> <button data-rxfile="${kind}">바꾸기</button>`;
@@ -691,24 +706,24 @@ function rxTableHtml() {
   const state = t.verified ? `<span style="color:var(--ok)">읽기 검증 통과 ✔ (합계 일치, 빠진 칸 없음)</span>` : `<span class="up">확인 필요</span>`;
   out += `<div class="card ${t.verified ? "" : "check"}"><h3>읽은 표 ${t.count}줄 <small>${state}</small></h3>
     ${t.problems.length ? `<ul>${t.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
-    ${t.unread.length ? `<table style="margin-top:8px"><tr><th>순번</th><th>항목</th><th>제품 (화면)</th><th>못 읽은 칸</th><th>직접 입력</th></tr>${t.unread.map(u => `<tr><td>${u.seq}</td><td>${esc(u.label)}</td><td>${u.product ? `<img class="snip" alt="" src="${u.product}">` : ""}</td><td>${u.image ? `<img class="snip" alt="" src="${u.image}">` : ""}</td>
-      <td><input data-fix="${u.seq}:${u.field}" value="${u.value ?? ""}" size="12"> <button data-rxfix="${u.seq}:${u.field}">적용</button></td></tr>`).join("")}</table>` : ""}
+    ${t.unread.length ? `<div class="tscroll"><table style="margin-top:8px"><tr><th>순번</th><th>항목</th><th>제품 (화면)</th><th>못 읽은 칸</th><th>직접 입력</th></tr>${t.unread.map(u => `<tr><td>${u.seq}</td><td>${esc(u.label)}</td><td>${u.product ? `<img class="snip" alt="" src="${u.product}">` : ""}</td><td>${u.image ? `<img class="snip" alt="" src="${u.image}">` : ""}</td>
+      <td><input data-fix="${u.seq}:${u.field}" value="${u.value ?? ""}" size="12"> <button data-rxfix="${u.seq}:${u.field}">적용</button></td></tr>`).join("")}</table></div>` : ""}
     ${t.changed.length ? rxFold("changed", `캡처마다 값이 다른 칸 ${t.changed.length}개 (나중에 넣은 것을 씀)`, `<ul>${t.changed.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`) : ""}</div>`;
   return out;
 }
-function rxReportHtml() {
-  const r = RX.report, img = RX.images;
+function rxReportHtml(st = RX) {
+  const r = st.report, img = st.images;
   if (!r) return "";
   const mon = m => `${+m.slice(5)}월`, months = r.months.map(mon), base = r.base ? mon(r.base) : "직전", cur = `${mon(r.month)}(이번달)`;
-  let out = RX.table.verified ? "" : `<div class="alert">캡처가 다 확인되지 않았습니다. 아래 비교(특히 '빠진 품목')가 틀릴 수 있습니다.</div>`;
+  let out = st.table.verified ? "" : `<div class="alert">캡처가 다 확인되지 않았습니다. 아래 비교(특히 '빠진 품목')가 틀릴 수 있습니다.</div>`;
   out += `<div class="card"><h3>${esc(r.hospital)} <small>${esc(r.month)} 처방 · 담당자 ${esc(r.manager || "(없음)")}</small></h3>
-    <div class="row"><span class="big">${won(r.total)}원</span><span>${r.count}품목</span><span class="sub">${esc(r.base || "과거 없음")} ${won(r.base_total)}원 대비</span>${delta(r.base_total, r.total)}</div>
-    ${r.settle.map(([who, a, b]) => `<div class="row"><span class="tag">정산 ${esc(who)}</span><span>${won(a)} → ${won(b)}원</span>${delta(a, b)}</div>`).join("")}
-    <table style="margin-top:8px"><tr>${r.month_totals.map(([m]) => `<th class="num">${mon(m)}</th>`).join("")}<th class="num cur">${cur}</th></tr>
-      <tr>${r.month_totals.map(([, a, n]) => `<td class="num">${won(a)}<div class="sub">${n}품목</div></td>`).join("")}<td class="num cur"><b>${won(r.total)}</b><div class="sub">${r.count}품목</div></td></tr></table></div>`;
+    <div class="row"><span class="big">${won(r.total)}</span><span>${r.count}품목</span><span class="sub">${esc(r.base || "과거 없음")} ${won(r.base_total)} 대비</span>${delta(r.base_total, r.total)}</div>
+    ${r.settle.map(([who, a, b]) => `<div class="row"><span class="tag">정산 ${esc(who)}</span><span>${won(a)} → ${won(b)}</span>${delta(a, b)}</div>`).join("")}
+    <div class="tscroll"><table style="margin-top:8px"><tr>${r.month_totals.map(([m]) => `<th class="num">${mon(m)}</th>`).join("")}<th class="num cur">${cur}</th></tr>
+      <tr>${r.month_totals.map(([, a, n]) => `<td class="num">${won(a)}<div class="sub">${n}품목</div></td>`).join("")}<td class="num cur"><b>${won(r.total)}</b><div class="sub">${r.count}품목</div></td></tr></table></div></div>`;
   if (r.code_checks.length) out += `<div class="card check"><h3>코드 선택 확인 ${r.code_checks.length} <small>이어지던 처방이 없고, 같은 제품의 다른 코드에 단서가 있습니다</small></h3>
     ${rxTable(`<th></th><th>품목</th><th>제조사</th><th>보험코드</th><th>내용</th>`, r.code_checks.flatMap(c => [
-      `<tr class="alertrow"><td><b>없음</b></td>${productCells(c.missing)}<td>${esc(c.missing.code)}</td><td>직전 3개월 평균 ${won(c.missing.average)}원</td></tr>`,
+      `<tr class="alertrow"><td><b>없음</b></td>${productCells(c.missing)}<td>${esc(c.missing.code)}</td><td>직전 3개월 평균 ${won(c.missing.average)}</td></tr>`,
       ...c.candidates.map(([i, clues]) => `<tr><td>확인</td>${productCells(i, img)}<td>${esc(i.code)}</td><td>${esc(clues.join(" / "))}</td></tr>`)]))}</div>`;
   const items = (title, list) => `<div class="card"><h3>${title} ${list.length}</h3>${rxTable(`<th>품목</th><th>제조사</th><th class="num">수량</th><th class="num">금액</th><th>참고</th>`,
     list.map(i => `<tr>${productCells(i, img)}<td class="num">${num(i.qty)}</td><td class="num">${won(i.amount)}</td><td class="sub">${esc(i.note)}</td></tr>`))}</div>`;
@@ -716,7 +731,7 @@ function rxReportHtml() {
   const mhead = `<th></th><th>품목</th><th>제조사</th>${months.map(m => `<th class="num">${m}</th>`).join("")}<th class="num cur">${cur}</th><th class="num">3개월 평균</th><th class="num">${base} 금액</th>`;
   const mrow = i => `<tr class="${i.alert ? "alertrow redrow" : i.streak ? "alertrow redrow" : ""}"><td>${i.alert ? "<b class='up'>!!</b>" : i.streak ? "<b class='up'>!</b>" : ""}</td>${productCells(i)}${i.flow.map(v => `<td class="num fl ${v ? "" : "z"}">${num(v)}</td>`).join("")}<td class="num nopx">${cur} 처방없음</td><td class="num">${won(i.average)}</td><td class="num">${won(i.last_amount)}</td></tr>`;
   const run = r.missing.filter(i => i.streak), rest = r.missing.filter(i => !i.streak);
-  out += `<div class="card"><h3>빠진 품목 ${r.missing.length} <small>!! 3개월 연속이고 월평균 ${won(r.alert_amount)}원 이상 · ! 3개월 연속</small></h3>
+  out += `<div class="card"><h3>빠진 품목 ${r.missing.length} <small>!! 3개월 연속이고 월평균 ${won(r.alert_amount)} 이상 · ! 3개월 연속</small></h3>
     ${run.length ? rxTable(mhead, run.map(mrow)) : `<div style="color:var(--ok)">3개월 연속 처방 중 빠진 것은 없음 ✔</div>`}
     ${rest.length ? rxFold("rest", `최근 4개월에 가끔 있던 품목 ${rest.length}개`, rxTable(mhead, rest.map(mrow))) : ""}</div>`;
   const mm = r.maker_months || [], mf = r.maker_flow || {};
@@ -730,10 +745,28 @@ function rxReportHtml() {
   if (r.notes.length) out += `<div class="card">${rxFold("notes", `참고: 최근 처방전 비고 ${r.notes.length}`, `<ul>${r.notes.map(([m, mk, n]) => `<li>${esc(m)} ${esc(mk)}: ${esc(n)}</li>`).join("")}</ul>`)}</div>`;
   return out;
 }
+function rxHistoryHtml() {
+  const rows = RXHIST.map(h => `<button class="hrow ${RXVIEW && RXVIEW.id === h.id ? "on" : ""}" data-hist="${esc(h.id)}" title="누르면 저장해 둔 결과를 그대로 봅니다">
+      <b>${esc(h.hospital)}</b> <span class="sub">${+h.month.slice(5)}월 처방</span>
+      <div class="l2"><span>${won(h.total)}</span>${h.base ? `<span>${delta(h.base_total, h.total)}</span>` : ""}</div>
+      <div class="l2"><span>${esc(h.saved_at)} 저장</span>${h.manager ? `<span>${esc(h.manager)}</span>` : ""}${h.verified ? "" : `<span class="warn">확인 필요</span>`}</div></button>`).join("");
+  return `<div class="dh"><h2>기록 <small style="color:var(--sub);font-weight:600">${RXHIST.length}건</small></h2></div>
+    <div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>`;
+}
 function rxHtml() {
   if (!RX) return `<div class="empty">불러오는 중…</div>`;
+  if (RXVIEW) return `<div class="rx"><div class="viewing">저장된 기록 · ${esc(RXVIEW.saved_at)} 저장 <button data-rxback="1">지금 작업으로 돌아가기</button></div>${RXVIEW.state.report ? rxReportHtml(RXVIEW.state) : ""}</div>`;
   return `<div class="rx">${rxInputHtml()}${RX.error ? `<div class="alert">${esc(RX.error)}</div>` : ""}${RX.table ? rxTableHtml() + rxReportHtml() : ""}</div>`;
 }
+document.addEventListener("click", async e => {         // 오른쪽 기록 열기 / 지금 작업으로 돌아가기
+  const h = e.target.closest("[data-hist]"), back = e.target.closest("[data-rxback]");
+  if (back) { RXVIEW = null; render(); return; }
+  if (!h) return;
+  const r = await call("rx_load", h.dataset.hist);
+  if (r.history) RXHIST = r.history;
+  if (!r.ok) { toast(r.error, 7000); render(); return; }
+  RXVIEW = r.record; render(); $("#main").scrollTop = 0;
+});
 document.addEventListener("click", e => {                // 제약사 줄을 누르면 그 아래 품목별 금액을 열고 닫는다(다시 그려도 유지)
   const m = e.target.closest("tr.mkrow");
   if (!m) return;
