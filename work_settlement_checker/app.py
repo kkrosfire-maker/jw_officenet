@@ -353,9 +353,15 @@ def main():
             toast("정산 마감 알림", text)
         return
     import webview
+    try:  # 작업표시줄에서 python 이 아닌 이 앱 아이콘으로 묶이게
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JWUnius.SettlementChecker")
+    except Exception:
+        pass
     api = Api()
     api._window = webview.create_window("정산 알림", str(UI), js_api=api, width=1180, height=860, min_size=(900, 600))
-    webview.start(_bind_drop, (api._window, api))
+    ico = UI.parent / "app.ico"
+    webview.start(_bind_drop, (api._window, api), icon=str(ico) if ico.exists() else None)
 
 
 if __name__ == "__main__":

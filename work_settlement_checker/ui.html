@@ -188,10 +188,16 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx img.snip{height:34px;image-rendering:pixelated;border:1px solid var(--line);vertical-align:middle}
 .rx input{font:inherit;padding:5px 10px;border:1px solid var(--line);border-radius:99px}
 .rx td.num,.rx th.num{text-align:right;white-space:nowrap}
-.rx td.flow{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
-.rx td.flow span{display:inline-block;min-width:38px;text-align:right}
-.rx td.flow span.z{color:#b6c0ba}
-.rx .maker{color:var(--sub);font-size:12px}
+.rx table{font-size:15px}
+.rx td.fl{font-variant-numeric:tabular-nums;font-size:15px}
+.rx td.fl.z{color:#b6c0ba}
+.rx th.cur,.rx td.cur{background:var(--brand-soft);font-weight:700}
+.rx td.nopx{color:var(--late);font-weight:800;white-space:nowrap}
+.rx tr.redrow td{color:var(--late);font-weight:700}
+.rx tr.redrow td.fl.z{color:#e7a9a4}
+.rx tr.redrow td.nopx{background:var(--late-soft)}
+.rx .sub{font-size:13px}
+.rx .maker{color:var(--sub);font-size:13px}
 .rx .big{font-size:24px;font-weight:800;color:var(--brand)}
 .rx .up{color:var(--late);font-weight:700} .rx .down{color:var(--blue);font-weight:700}
 .rx tr.alertrow td{background:var(--late-soft)}
@@ -682,13 +688,13 @@ function rxTableHtml() {
 function rxReportHtml() {
   const r = RX.report, img = RX.images;
   if (!r) return "";
-  const months = r.months.map(m => `${+m.slice(5)}월`), base = r.base ? `${+r.base.slice(5)}월` : "직전";
+  const mon = m => `${+m.slice(5)}월`, months = r.months.map(mon), base = r.base ? mon(r.base) : "직전", cur = `${mon(r.month)}(이번달)`;
   let out = RX.table.verified ? "" : `<div class="alert">캡처가 다 확인되지 않았습니다. 아래 비교(특히 '빠진 품목')가 틀릴 수 있습니다.</div>`;
   out += `<div class="card"><h3>${esc(r.hospital)} <small>${esc(r.month)} 처방 · 담당자 ${esc(r.manager || "(없음)")}</small></h3>
     <div class="row"><span class="big">${won(r.total)}원</span><span>${r.count}품목</span><span class="sub">${esc(r.base || "과거 없음")} ${won(r.base_total)}원 대비</span>${delta(r.base_total, r.total)}</div>
     ${r.settle.map(([who, a, b]) => `<div class="row"><span class="tag">정산 ${esc(who)}</span><span>${won(a)} → ${won(b)}원</span>${delta(a, b)}</div>`).join("")}
-    <table style="margin-top:8px"><tr>${r.month_totals.map(([m]) => `<th class="num">${+m.slice(5)}월</th>`).join("")}<th class="num">이번</th></tr>
-      <tr>${r.month_totals.map(([, a, n]) => `<td class="num">${won(a)}<div class="sub">${n}품목</div></td>`).join("")}<td class="num"><b>${won(r.total)}</b><div class="sub">${r.count}품목</div></td></tr></table></div>`;
+    <table style="margin-top:8px"><tr>${r.month_totals.map(([m]) => `<th class="num">${mon(m)}</th>`).join("")}<th class="num cur">${cur}</th></tr>
+      <tr>${r.month_totals.map(([, a, n]) => `<td class="num">${won(a)}<div class="sub">${n}품목</div></td>`).join("")}<td class="num cur"><b>${won(r.total)}</b><div class="sub">${r.count}품목</div></td></tr></table></div>`;
   if (r.code_checks.length) out += `<div class="card check"><h3>코드 선택 확인 ${r.code_checks.length} <small>이어지던 처방이 없고, 같은 제품의 다른 코드에 단서가 있습니다</small></h3>
     ${rxTable(`<th></th><th>품목</th><th>제조사</th><th>보험코드</th><th>내용</th>`, r.code_checks.flatMap(c => [
       `<tr class="alertrow"><td><b>없음</b></td>${productCells(c.missing)}<td>${esc(c.missing.code)}</td><td>직전 3개월 평균 ${won(c.missing.average)}원</td></tr>`,
@@ -696,14 +702,15 @@ function rxReportHtml() {
   const items = (title, list) => `<div class="card"><h3>${title} ${list.length}</h3>${rxTable(`<th>품목</th><th>제조사</th><th class="num">수량</th><th class="num">금액</th><th>참고</th>`,
     list.map(i => `<tr>${productCells(i, img)}<td class="num">${num(i.qty)}</td><td class="num">${won(i.amount)}</td><td class="sub">${esc(i.note)}</td></tr>`))}</div>`;
   out += items("처음 나오는 품목", r.new_items) + items("수량이 과거 최대를 넘는 품목", r.over_max);
-  const mhead = `<th></th><th>품목</th><th>제조사</th><th>${months.length ? `수량 흐름 ${months[0]}~${months[months.length - 1]}` : "수량 흐름"}</th><th class="num">3개월 평균</th><th class="num">${base} 금액</th>`;
-  const mrow = i => `<tr class="${i.alert ? "alertrow" : ""}"><td>${i.alert ? "<b class='up'>!!</b>" : i.streak ? "<b>!</b>" : ""}</td>${productCells(i)}<td class="flow">${i.flow.map((v, k) => `<span class="${v ? "" : "z"}" title="${months[k]}">${num(v)}</span>`).join("")}</td><td class="num">${won(i.average)}</td><td class="num">${won(i.last_amount)}</td></tr>`;
+  const mhead = `<th></th><th>품목</th><th>제조사</th>${months.map(m => `<th class="num">${m}</th>`).join("")}<th class="num cur">${cur}</th><th class="num">3개월 평균</th><th class="num">${base} 금액</th>`;
+  const mrow = i => `<tr class="${i.alert ? "alertrow redrow" : i.streak ? "alertrow redrow" : ""}"><td>${i.alert ? "<b class='up'>!!</b>" : i.streak ? "<b class='up'>!</b>" : ""}</td>${productCells(i)}${i.flow.map(v => `<td class="num fl ${v ? "" : "z"}">${num(v)}</td>`).join("")}<td class="num nopx">${cur} 처방없음</td><td class="num">${won(i.average)}</td><td class="num">${won(i.last_amount)}</td></tr>`;
   const run = r.missing.filter(i => i.streak), rest = r.missing.filter(i => !i.streak);
   out += `<div class="card"><h3>빠진 품목 ${r.missing.length} <small>!! 3개월 연속이고 월평균 ${won(r.alert_amount)}원 이상 · ! 3개월 연속</small></h3>
     ${run.length ? rxTable(mhead, run.map(mrow)) : `<div style="color:var(--ok)">3개월 연속 처방 중 빠진 것은 없음 ✔</div>`}
     ${rest.length ? rxFold("rest", `최근 4개월에 가끔 있던 품목 ${rest.length}개`, rxTable(mhead, rest.map(mrow))) : ""}</div>`;
-  out += `<div class="card"><h3>제약사별 증감 <small>${esc(r.base)} → 이번 · 제조사 기준</small></h3>${rxTable(`<th>제조사</th><th class="num">${base}</th><th class="num">이번</th><th class="num">증감</th>`,
-    r.makers.map(([n, a, b]) => `<tr><td>${esc(n)}</td><td class="num">${won(a)}</td><td class="num">${won(b)}</td><td class="num">${delta(a, b)}</td></tr>`))}</div>`;
+  const mm = r.maker_months || [], mf = r.maker_flow || {};
+  out += `<div class="card"><h3>제약사별 증감 <small>${mm.length ? `${mon(mm[0])}~${cur} 4개월 · ` : ""}증감은 ${base} 대비 · 제조사 기준</small></h3>${rxTable(`<th>제조사</th>${mm.map(m => `<th class="num">${mon(m)}</th>`).join("")}<th class="num cur">${cur}</th><th class="num">${base} 대비 증감</th>`,
+    r.makers.map(([n, a, b]) => `<tr><td>${esc(n)}</td>${(mf[n] || []).map(v => `<td class="num fl ${v ? "" : "z"}">${won(v)}</td>`).join("")}<td class="num cur">${won(b)}</td><td class="num">${delta(a, b)}</td></tr>`))}</div>`;
   if (r.warnings.length) out += `<div class="card"><h3>rawdata와 대조해 다른 것 ${r.warnings.length}</h3><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
   if (r.notes.length) out += `<div class="card">${rxFold("notes", `참고: 최근 처방전 비고 ${r.notes.length}`, `<ul>${r.notes.map(([m, mk, n]) => `<li>${esc(m)} ${esc(mk)}: ${esc(n)}</li>`).join("")}</ul>`)}</div>`;
   return out;

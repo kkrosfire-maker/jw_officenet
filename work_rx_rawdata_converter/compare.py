@@ -22,6 +22,7 @@ RECENT = 4                      # 이 기간(달)에 한 번이라도 있었는�
 STREAK = 3                      # 직전 이 만큼 연속 있었던 것은 눈에 띄게
 ALERT_AMOUNT = 100_000          # 연속이면서 월평균이 이 금액 이상이면 알림(사용자 기준)
 FLOW = 10                       # 흐름으로 보여 주는 달 수
+MAKER_MONTHS = 3                # 제약사별 표의 과거 달 수(이번 달까지 합해 4개월)
 UNKNOWN = "(제조사 모름)"
 
 
@@ -77,6 +78,8 @@ class Report:
     over_max: list = field(default_factory=list)
     missing: list = field(default_factory=list)
     makers: list = field(default_factory=list)          # [(제조사, 기준 달 금액, 이번 금액)]
+    maker_months: list = field(default_factory=list)    # 제약사별 표에 보여 줄 과거 달(이번 달은 따로)
+    maker_flow: dict = field(default_factory=dict)      # {제조사: [maker_months 순서의 금액]}
     settle: list = field(default_factory=list)          # 품목별 담당자 거래처만 [(담당자, 기준 달 금액, 이번 금액)]
     code_checks: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
@@ -305,6 +308,9 @@ def compare(entries, lines, biz, month, book=None):
         return sorted(((k, a, b) for k, (a, b) in out.items()), key=lambda r: (-abs(r[2] - r[1]), r[0]))
 
     report.makers = totals(catalog.group)
+    report.maker_months = months[-MAKER_MONTHS:]
+    report.maker_flow = {k: [sum(x.amount for x in mine if x.rx_month == m and catalog.group(x.code) == k)
+                             for m in report.maker_months] for k, _, _ in report.makers}
     if split_client:
         report.settle = totals(lambda code: book.by_code.get(code, "") or "(담당 없음)")
 
