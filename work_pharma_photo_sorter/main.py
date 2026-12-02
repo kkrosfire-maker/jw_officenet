@@ -27,6 +27,8 @@ else:
     _APP_DIR = Path(__file__).parent
 
 CONFIG_FILE = _APP_DIR / "config.json"
+# 담당자 공통 기준 파일 (work_rx_rawdata_converter 폴더). 설정에 저장된 엑셀이 없으면 이것을 쓴다.
+DEFAULT_EXCEL = _APP_DIR.parent / "work_rx_rawdata_converter" / "담당자_기준.xlsx"
 
 
 # ── 설정 ─────────────────────────────────────────────────────────────────────
@@ -98,6 +100,8 @@ class PictureDivider:
         cfg = load_config()
         if cfg.get("excel_path") and os.path.exists(cfg["excel_path"]):
             self.excel_path.set(cfg["excel_path"])
+        elif DEFAULT_EXCEL.exists():
+            self.excel_path.set(str(DEFAULT_EXCEL))
         if cfg.get("photo_dir") and os.path.exists(cfg.get("photo_dir", "")):
             self.photo_dir.set(cfg["photo_dir"])
 
