@@ -3,6 +3,7 @@
 - 제약사마다 이름 + 메모 입력칸. 칸 밖을 누르거나 Ctrl+Enter를 누르면 저장(on_edit 호출).
 - 이전 달 기록을 이월해서 보여줄 땐 이름 옆에 '9월 기록'처럼 출처를 작게 표시한다.
 - 지금 입력 중인 제약사는 강조하고 맨 위로 스크롤한다.
+- 이력에 없는 신규 제약사는 맨 위에 '신규' 칸(set_pending)으로 보여준다. 저장 전 글자는 on_draft 로만 넘긴다.
 """
 import tkinter as tk
 
@@ -14,8 +15,9 @@ TEXT_BG = "#565b61"
 
 
 class NotesPanel:
-    def __init__(self, parent, *, on_edit, on_delete=None, width=PANEL_W):
+    def __init__(self, parent, *, on_edit, on_delete=None, on_draft=None, width=PANEL_W):
         self._on_edit = on_edit
+        self._on_draft = on_draft
         self._on_delete = on_delete
         self._hospital = ""
         self._done = set()                  # 작업이 끝난(체크된) 제약사 이름(정규화) — 이름 앞에 ✓
@@ -55,6 +57,7 @@ class NotesPanel:
         """entries: [{pharma, note, tag}]. 입력 중인 칸이 있으면 덮어쓰지 않는다."""
         if self.has_focus():
             return
+        self.commit_pending()
         self._hospital = hospital
         for w in self.list_frame.winfo_children():
             w.destroy()
@@ -65,14 +68,40 @@ class NotesPanel:
         self.highlight(current_pharma)
         self.canvas.yview_moveto(0)
 
-    def _add_row(self, g):
+    def set_pending(self, hospital, pharma, text=""):
+        """신규 제약사 칸을 맨 위에 둔다 (pharma 가 비면 없앤다). 다른 칸은 건드리지 않는다.
+        지금 그 병원을 보여 주고 있지 않으면 아무것도 하지 않는다."""
+        if hospital != self._hospital:
+            return
+        old = next((r for r in self._rows if r["pending"]), None)
+        if old is not None:
+            if pharma and old["pharma"] == pharma:
+                return
+            self._commit(old)
+            self._rows.remove(old)
+            old["frame"].destroy()
+        if not pharma:
+            return
+        self._add_row({"pharma": pharma, "note": text, "tag": "신규"}, pending=True)
+        self.canvas.yview_moveto(0)
+
+    def commit_pending(self):
+        """신규 칸에 적던 글을 넘긴다 (칸을 없애거나 저장하기 직전)."""
+        for r in self._rows:
+            if r["pending"]:
+                self._commit(r)
+
+    def _add_row(self, g, pending=False):
         fr = tk.Frame(self.list_frame, bg=ROW_BG, padx=4, pady=3)
-        fr.pack(fill="x", padx=2, pady=2)
+        top_of = self.list_frame.pack_slaves()
+        where = {"before": top_of[0]} if pending and top_of else {}
+        fr.pack(fill="x", padx=2, pady=2, **where)
         top = tk.Frame(fr, bg=ROW_BG)
         top.pack(fill="x")
         close = tk.Label(top, text="✕", bg=ROW_BG, fg="#b8bdc3", font=("Segoe UI", 9, "bold"), cursor="hand2",
                          padx=4)
-        close.pack(side="right")
+        if not pending:                     # 신규 칸은 아직 목록에 없는 제약사라 지울 것이 없다
+            close.pack(side="right")
         name = tk.Label(top, text=self._title(g["pharma"]), bg=ROW_BG, fg="#f2f2f2", font=("Malgun Gothic", 9, "bold"),
                         anchor="w")
         name.pack(side="left")
@@ -86,8 +115,8 @@ class NotesPanel:
         txt.bind("<KeyRelease>", lambda e, t=txt: self._fit(t), add="+")        # 내용만큼만 줄을 늘린다
         txt.bind("<Configure>", lambda e, t=txt: self._fit(t), add="+")         # 폭이 바뀌면 줄바꿈도 다시 계산
         row = {"norm": norm(g["pharma"]), "frame": fr, "text": txt, "original": g.get("note", ""),
-               "pharma": g["pharma"], "labels": (top, name, tag, close)}
-        self._rows.append(row)
+               "pharma": g["pharma"], "labels": (top, name, tag, close), "pending": pending}
+        self._rows.insert(0, row) if pending else self._rows.append(row)
         close.bind("<Button-1>", lambda e, r=row: self._delete(r))
         close.bind("<Enter>", lambda e, c=close: c.config(fg="#ff6b6b"))
         close.bind("<Leave>", lambda e, c=close: c.config(fg="#b8bdc3"))
@@ -139,6 +168,10 @@ class NotesPanel:
         if text == row["original"].strip():
             return
         row["original"] = text
+        if row["pending"]:                                  # 아직 저장 전: 메모 파일·엑셀에 쓰지 않는다
+            if self._on_draft:
+                self._on_draft(self._hospital, row["pharma"], text)
+            return
         row["labels"][2].config(text="")                    # 직접 고친 메모는 이월 표시 제거
         self._on_edit(self._hospital, row["pharma"], text)
 

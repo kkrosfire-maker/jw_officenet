@@ -30,7 +30,7 @@ import suggest
 from file_list_controller import FileListController
 from imageio_utils import make_copy, read_image, unique_path
 from ledger import Ledger, clean_names
-from names import norm
+from names import memo_key, norm
 from notes_panel import NotesPanel, PANEL_W as NOTES_W
 from photos import PhotoBook
 from rect_canvas import RectCanvas
@@ -102,6 +102,9 @@ class App(TkinterDnD.Tk):
         self._ocr_q = queue.Queue()
         self._memos = MemoStore(MEMO_FILE)
         self._notes_job = None
+        self._pending_job = None
+        self._drafts = {}             # 신규 제약사의 저장 전 특이사항 {memo_key: 글}
+        self._saved_new = {}          # 저장했지만 아직 이력(엑셀)에 안 들어온 신규 제약사 {memo_key: (병원, 제약사)}
         self._apply_job = None
 
         self._build_ui()
@@ -229,7 +232,8 @@ class App(TkinterDnD.Tk):
             extra_menu_items=[("원본 복사", lambda i: self._copy_original(i))])
 
         self._thumb_panel.set_exported(0)
-        self._notes = NotesPanel(body, on_edit=self._on_note_edit, on_delete=self._on_pharma_delete, width=NOTES_W)
+        self._notes = NotesPanel(body, on_edit=self._on_note_edit, on_delete=self._on_pharma_delete,
+                                 on_draft=self._on_note_draft, width=NOTES_W)
         self._notes.panel.pack(side="right", fill="y", padx=(4, 0))
         self._pw = tk.PanedWindow(body, orient="horizontal", sashwidth=8, sashrelief="flat", bg="#242424",
                                   bd=0, opaqueresize=True)       # 가운데 바를 끌어 좌우 창 크기 조절
@@ -305,12 +309,45 @@ class App(TkinterDnD.Tk):
 
     def _refresh_notes(self):
         h = self._hospital_var.get().strip()
-        if not self._master or h not in set(self._master.hospitals()):
-            self._notes.set_data(h if h else "", [], "")
+        known = bool(self._master) and h in set(self._master.hospitals())
+        entries = self._master.notes_for(h, self._memos.data, self._month_var.get()) if known else []
+        # 방금 저장한 신규 제약사는 엑셀 반영이 끝나기 전에도 보통 칸으로 보여 준다
+        have = {norm(g["pharma"]) for g in entries}
+        entries += [{"pharma": p, "note": self._memos.data.get(k, ""), "tag": ""}
+                    for k, (host, p) in self._saved_new.items()
+                    if host == h and norm(p) not in have and k not in self._settings.hidden]
+        self._notes.set_data(h, entries, self._pharma_var.get())
+        self._sync_pending()
+        if known:
+            self._refresh_notes_done()
+
+    def _is_new_note(self, hospital, pharma):
+        """그 병원 이력에 아직 없는 제약사인가 (목록에서 지운 제약사는 이력에 있으므로 신규가 아니다)."""
+        if not (self._master and hospital and norm(pharma)):
+            return False
+        k = memo_key(hospital, pharma)
+        return k not in self._saved_new and not any(memo_key(r["hospital"], r["pharma"]) == k
+                                                    for r in self._master.rows)
+
+    def _sync_pending(self):
+        """제약사 칸의 이름이 신규이면 특이사항 맨 위에 '신규' 칸을 띄우고, 아니면 없앤다."""
+        self._pending_job = None
+        h, p = self._hospital_var.get().strip(), self._pharma_var.get().strip()
+        if not self._is_new_note(h, p):
+            self._notes.set_pending(h, "")
             return
-        self._notes.set_data(h, self._master.notes_for(h, self._memos.data, self._month_var.get()),
-                             self._pharma_var.get())
-        self._refresh_notes_done()
+        k = memo_key(h, p)
+        self._notes.set_pending(h, p, self._drafts.get(k, self._memos.data.get(k, "")))
+        self._notes.highlight(p)
+
+    def _schedule_pending(self):
+        if self._pending_job:
+            self.after_cancel(self._pending_job)
+        self._pending_job = self.after(400, self._sync_pending)     # 이름을 치는 도중에는 기다린다
+
+    def _on_note_draft(self, hospital, pharma, text):
+        self._drafts[memo_key(hospital, pharma)] = text
+        self._st.config(text=f"신규 제약사 메모는 사진을 저장할 때 기록됩니다: {hospital} / {pharma}")
 
     def _schedule_notes_done(self):
         """체크가 바뀌면(한꺼번에 바뀌어도 한 번만) 특이사항 칸의 제약사 이름 앞 ✓ 를 갱신한다."""
@@ -691,6 +728,7 @@ class App(TkinterDnD.Tk):
             self._schedule_notes()
         else:
             self._notes.highlight(self._pharma_var.get())
+            self._schedule_pending()
         self._schedule_apply()
 
     def _label(self):
@@ -827,11 +865,15 @@ class App(TkinterDnD.Tk):
         ph = self._photos.get(path)
         replace = dict(ph.edit_src, path=path) if ph.edit_src is not None else None      # 이미 만든 사진을 고치는 중
         month = month or self._month_var.get()
+        self._notes.commit_pending()
+        new_note = self._is_new_note(hospital, pharma)
+        note = self._note_for_save(hospital, pharma, month)
         res = saving.save_photo(img, path, hospital, pharma, rects, month,
                                 out_dir=place.jpg_dir, work=place.work, previous=place.previous,
                                 ledger=self._ledger, settings=self._settings, status=status,
-                                note=self._note_for_save(hospital, pharma, month),
-                                replace=replace, stamp_baked=ph.stamp_baked)
+                                note=note, replace=replace, stamp_baked=ph.stamp_baked)
+        if new_note and self._master:
+            self._keep_new_note(hospital, pharma, note)
         if replace is not None:
             self._after_replace(path, res.path, hospital, month, pharma, status)
             path = str(res.path)
@@ -855,9 +897,24 @@ class App(TkinterDnD.Tk):
         if self._current_path == old:
             self._current_path = new
 
+    def _keep_new_note(self, hospital, pharma, note):
+        """신규 제약사를 저장했으면 적어 둔 글을 메모 파일에 남기고, 이후로는 보통 제약사 칸으로 다룬다."""
+        k = memo_key(hospital, pharma)
+        self._saved_new[k] = (hospital, pharma)
+        self._drafts.pop(k, None)
+        if note:
+            try:
+                self._memos.set(hospital, pharma, note)
+            except Exception as e:
+                messagebox.showwarning("메모", f"메모 저장 실패: {e}")
+        self._refresh_notes()
+
     def _note_for_save(self, hospital, pharma, month):
         """저장하는 줄의 특이사항 칸에 옮길 글자: 패널에 보이는 메모(지웠으면 빈 글자) > 패널에 없는 병원이면 장부의 이월 메모.
-        어디에도 없으면 None(칸을 건드리지 않음)."""
+        어디에도 없으면 None(칸을 건드리지 않음). 신규 제약사는 적어 둔 글이 있을 때만 옮긴다."""
+        if self._is_new_note(hospital, pharma):
+            k = memo_key(hospital, pharma)
+            return self._drafts.get(k, self._memos.data.get(k)) or None
         text = self._notes.note_of(hospital, pharma)
         if text is not None or not self._master:
             return text
@@ -1011,6 +1068,7 @@ class App(TkinterDnD.Tk):
         if skipped:
             msg += f" (입력 안 된 {len(skipped)}장은 건너뜀)"
         self._st.config(text=msg)
+        messagebox.showinfo("내보내기", f"내보내기를 완료했습니다({done}/{len(self._files.files)}장)")
 
 
 if __name__ == "__main__":
