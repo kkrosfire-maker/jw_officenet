@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import rx_compare
 import rx_history
 
 
@@ -66,6 +67,25 @@ class HistoryTest(unittest.TestCase):
         (Path(os.environ["SETTLEMENT_CHECKER_RX_HISTORY"]) / "깨진.json").write_text("{", encoding="utf-8")
         self.assertEqual(len(rx_history.items()), 1)
         self.assertIsNone(rx_history.load("깨진"))
+
+    def test_delete_removes_only_that_record(self):
+        first = rx_history.save(state())
+        second = rx_history.save(state(hospital="나의원", biz="222"))
+        self.assertTrue(rx_history.delete(first))
+        self.assertEqual([i["id"] for i in rx_history.items()], [second])
+        for bad in (first, "../x", "", None):
+            self.assertFalse(rx_history.delete(bad))
+
+    def test_deleted_record_of_current_work_is_not_saved_again(self):
+        api = rx_compare.RxApi()
+        api._rx_init()
+        current = [state()]
+        api._rx.state = lambda: current[0]
+        ident = api._rx_result()["history"][0]["id"]
+        self.assertEqual(api.rx_delete(ident)["history"], [])
+        self.assertEqual(api._rx_result()["history"], [])          # 탭을 다시 열어도 되살아나지 않는다
+        current[0] = state(total=5000.0)                            # 결과가 달라지면 새로 남긴다
+        self.assertEqual(len(api._rx_result()["history"]), 1)
 
 
 if __name__ == "__main__":

@@ -71,11 +71,27 @@ def items():
     return sorted(out, key=lambda r: (r["saved_at"], r["id"]), reverse=True)
 
 
-def load(ident):
-    """기록 하나의 결과(state) — 없거나 깨졌으면 None."""
+def _path(ident):
+    """id 의 기록 파일 위치. 폴더 밖을 가리킬 수 있는 id 면 None."""
     if not re.fullmatch(r"[^\\/:*?\"<>|]+", str(ident or "")):
         return None
-    p = history_dir() / f"{ident}.json"
+    return history_dir() / f"{ident}.json"
+
+
+def delete(ident):
+    """기록 하나를 지운다. 지웠으면 True, 그런 기록이 없으면 False. 파일이 잠겨 있으면 OSError."""
+    p = _path(ident)
+    if p is None or not p.is_file():
+        return False
+    p.unlink()
+    return True
+
+
+def load(ident):
+    """기록 하나의 결과(state) — 없거나 깨졌으면 None."""
+    p = _path(ident)
+    if p is None:
+        return None
     try:
         r = json.loads(p.read_text(encoding="utf-8"))
         return dict(id=r["id"], saved_at=r["saved_at"], state=r["state"])

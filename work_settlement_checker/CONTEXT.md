@@ -19,4 +19,6 @@
   (읽기·비교 규칙은 그쪽에만). 넣은 캡처는 창이 열린 동안만 기억, rawdata·담당자 파일 위치는 `compare.json`.
   창에 놓은 그림은 이 탭이 열려 있을 때만 캡처로 받고, 다른 탭에서는 마감표로 읽는다.
   그쪽을 고치면 두 폴더의 시험을 돌리고 exe 를 다시 만든다(build.bat 의 --paths).
+- **criteria** — '정산불가 기준' 탭(조회·검색만). 정산 대시보드의 `dashboard.json` 을 읽기만 하고 쓰지 않는다.
+  기준표의 출처는 이 모듈만 안다.
 - 시험: `python -m unittest discover -s tests -t .` (실제 폴더를 보지 않도록 `JW_CLOSE_ROOT`·`SETTLEMENT_CHECKER_DIR` 를 임시 폴더로)

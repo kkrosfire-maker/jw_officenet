@@ -323,14 +323,18 @@ class RxApi:
 
     def _rx_init(self):
         self._rx, self._rx_on = Session(), False
+        self._rx_deleted = {}        # 지운 기록 id → 그때의 비교 결과(지금 작업이 그대로면 다시 저장하지 않는다)
 
     def _rx_result(self, result=None):
         state = self._rx.state()
+        report = state.get("report")
         try:
-            rx_history.save(state)               # 비교가 끝난 결과는 기록 폴더에 남긴다(실패해도 비교는 계속)
+            if report not in self._rx_deleted.values():
+                rx_history.save(state)           # 비교가 끝난 결과는 기록 폴더에 남긴다(실패해도 비교는 계속)
         except OSError:
             pass
-        return dict(result or dict(ok=True), state=state, history=rx_history.items())
+        return dict(result or dict(ok=True), state=state, history=rx_history.items(),
+                    history_dir=str(rx_history.history_dir()))
 
     def rx_history(self):
         return dict(ok=True, history=rx_history.items())
@@ -341,6 +345,27 @@ class RxApi:
         if record is None:
             return dict(ok=False, error="기록을 읽지 못했습니다(파일이 지워졌거나 깨졌습니다).", history=rx_history.items())
         return dict(ok=True, record=record, history=rx_history.items())
+
+    def rx_delete(self, ident):
+        """기록 하나 지우기. 지금 작업 중인 비교의 기록이면 결과가 달라지기 전까지 다시 남기지 않는다."""
+        record = rx_history.load(ident)
+        try:
+            deleted = rx_history.delete(ident)
+        except OSError as e:
+            return dict(ok=False, error=f"기록을 지우지 못했습니다: {e}", history=rx_history.items())
+        if deleted and record:
+            self._rx_deleted[ident] = self._rx.state().get("report")
+        return dict(ok=True, history=rx_history.items())
+
+    def rx_open_history(self):
+        """기록 폴더를 탐색기로 연다(아직 없으면 만든다)."""
+        folder = rx_history.history_dir()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(folder)
+        except OSError as e:
+            return dict(ok=False, error=f"폴더를 열지 못했습니다: {e}")
+        return dict(ok=True)
 
     def rx_active(self, on):
         """비교 탭이 열려 있는가 — 창에 놓은 그림을 캡처로 받을지 정한다."""
@@ -381,6 +406,7 @@ class RxApi:
 
     def rx_replace(self):
         self._rx.replace()
+        self._rx_deleted.clear()
         return self._rx_result()
 
     def rx_remove(self, index):
@@ -389,6 +415,7 @@ class RxApi:
 
     def rx_reset(self):
         self._rx.reset()
+        self._rx_deleted.clear()              # 처음부터 다시 넣은 비교는 새로 남긴다
         return self._rx_result()
 
     def rx_fix(self, seq, field, text):

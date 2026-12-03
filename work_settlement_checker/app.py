@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import core
+import criteria
 import rx_compare
 import schedule
 import store
@@ -161,6 +162,10 @@ class Api(rx_compare.RxApi):
         if not n:
             return dict(ok=False, error="바꿀 줄을 찾지 못했습니다(이미 처리됐거나 엑셀이 바뀌었습니다). 새로고침해 주세요.")
         return dict(ok=True, count=n)
+
+    def criteria_state(self):
+        """'정산불가 기준' 탭 — 정산 대시보드의 기준표(읽기 전용)."""
+        return criteria.load()
 
     # ---- 이름 규칙 ----
     def link(self, raw, pharma):

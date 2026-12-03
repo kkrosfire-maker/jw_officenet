@@ -207,6 +207,13 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .hrow:hover{background:var(--brand-soft)} .hrow.on{border-color:var(--brand);border-width:2px;padding:8px 11px}
 .hrow b{font-size:15px} .hrow .l2{font-size:13px;color:var(--sub);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
 .hrow .warn{color:var(--late);font-weight:700}
+.hwrap{position:relative}
+.hdel{position:absolute;top:7px;right:7px;padding:0 9px;font-size:12px;line-height:20px;color:var(--sub)}
+.hdel:hover{background:var(--late-soft);color:var(--late);border-color:var(--late)}
+.hrow b,.hrow>.sub{margin-right:2px} .hwrap .hrow{padding-right:54px} .hwrap .hrow.on{padding-right:53px}
+.hfoot{flex:none;border-top:1px solid var(--line);padding:8px 0 12px;font-size:12px;color:var(--sub)}
+.hfoot .path{overflow-wrap:anywhere;margin-bottom:4px}
+.hfoot a{color:var(--g3);font-weight:700;font-size:13px}
 .viewing{background:var(--brand-soft);border:1px solid var(--g3);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:700;color:var(--brand)}
 .rx tr.mkrow{cursor:pointer} .rx tr.mkrow:hover td{background:var(--brand-soft)}
 .rx .mkarrow{display:inline-block;width:14px;color:var(--sub)}
@@ -219,6 +226,22 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx .check{border-color:var(--late);border-width:2px}
 .rx .tag{background:var(--brand-soft);color:var(--brand);border-radius:4px;padding:0 5px;font-size:12px;white-space:nowrap}
 .rx summary{cursor:pointer;font-weight:700}
+
+/* 정산불가 기준 (조회 전용) */
+.crit{flex:none}
+.crit .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.crit input{font:inherit;font-size:15px;padding:7px 14px;border:1px solid var(--line);border-radius:99px;width:260px}
+.crit .sub{color:var(--sub);font-size:13px}
+.crit td{vertical-align:top;overflow-wrap:anywhere}
+.crit th{color:var(--sub);font-size:13px;white-space:nowrap}
+.crit td.nm{white-space:nowrap}
+.crit td.etc{width:40%}
+.crit .latest{color:var(--late);font-size:12px;font-weight:700}
+.crit tr.cr{cursor:pointer} .crit tr.cr:hover td{background:var(--brand-soft)}
+.crit .arrow{display:inline-block;width:14px;color:var(--sub)}
+.crit tr.crh td{background:#f6f8f6;padding-left:34px;font-size:13px}
+.crit .flag{border-radius:4px;padding:0 6px;font-size:12px;font-weight:700;background:var(--brand-soft);color:var(--brand);white-space:nowrap}
+.crit .flag.need{background:var(--late-soft);color:var(--late)}
 </style>
 </head>
 <body>
@@ -291,7 +314,7 @@ function renderHead() {
   const chip = (scope, cls, text) => `<span class="chip ${cls} ${cur === scope ? "on" : ""}" data-chip="${scope}">${text}</span>`;
   $("#chips").innerHTML = S.has_deadlines && !preview() ? chip("pending", s.pending ? "today" : "ok", `미처리 ${s.pending}`) + chip("all", "mid", `이번 달 ${s.total}건`) + chip("done", "ok", `완료 ${s.done}`) : "";
   const need = v.unlinked.filter(u => u.garbled).length + v.missing.filter(m => m.pending).length;
-  $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")], ["rx", "통계 비교"]]
+  $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")], ["rx", "통계 비교"], ["crit", "정산불가 기준"]]
     .map(([k, t]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("");
 }
 
@@ -515,6 +538,10 @@ function render() {
   if (tab === "rx") {                                    // 통계 비교는 마감표·작업 엑셀과 따로 움직인다
     $("#main").innerHTML = rxHtml(); $("#body").classList.add("open", "rxside"); $("#side").innerHTML = rxHistoryHtml(); return;
   }
+  if (tab === "crit") {                                  // 정산불가 기준도 마감표·작업 엑셀과 무관하다
+    if (!$("#critBody")) $("#main").innerHTML = critHtml();   // 검색칸이 있으면 그대로 두고 표만 다시 그린다(입력 중 끊기지 않게)
+    $("#body").classList.remove("open", "rxside"); $("#side").innerHTML = ""; critDraw(); return;
+  }
   let html = "";
   if (S.error) html += `<div class="alert">${esc(S.error)} <button onclick="pickFile()">엑셀 직접 선택</button> <span style="color:var(--sub)">또는 엑셀 파일을 이 창에 끌어다 놓으세요</span></div>`;
   if (!S.has_deadlines) html += `<div class="alert info">${S.year}년 ${S.month}월 마감표가 아직 없습니다. 위의 <b>마감표 이미지 불러오기</b>를 누르거나, 이미지를 이 창에 끌어다 놓으세요.</div>`;
@@ -548,7 +575,7 @@ document.addEventListener("click", e => {
   if (t.dataset.carry) { e.preventDefault(); carryOver(S.view.items[+t.dataset.carry]); return; }
   if (t.dataset.img) { e.preventDefault(); e.stopPropagation(); exportImage(t.dataset.img); return; }
   if (t.dataset.chip) { const same = F && !F.date && !F.manager && F.scope === t.dataset.chip; if (same) F = null; else F = {scope: t.dataset.chip, date: null, manager: null}; render(); }
-  else if (t.dataset.tab) { tab = t.dataset.tab; render(); call("rx_active", tab === "rx"); if (tab === "rx") rxAct("rx_state"); }
+  else if (t.dataset.tab) { tab = t.dataset.tab; render(); call("rx_active", tab === "rx"); if (tab === "rx") rxAct("rx_state"); if (tab === "crit") critLoad(); }
   else if (t.dataset.calby) { calBy = t.dataset.calby; try { localStorage.setItem("calBy", calBy); } catch (x) {} render(); }
   else if (t.dataset.day) { openPanel({date: t.dataset.day, manager: mgr || null}); }
   else if (t.dataset.scope) { F.scope = t.dataset.scope; render(); }
@@ -637,7 +664,7 @@ document.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault()
 document.addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
 document.addEventListener("drop", e => { if (hasFiles(e)) { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); } });
 $("#month").onchange = e => { const [y, m] = e.target.value.split("-").map(Number); F = null; load(y, m); };
-$("#btnRefresh").onclick = () => { load(S.year, S.month); if (tab === "rx") rxAct("rx_state"); };
+$("#btnRefresh").onclick = () => { load(S.year, S.month); if (tab === "rx") rxAct("rx_state"); if (tab === "crit") critLoad(); };
 $("#btnImport").onclick = async () => {
   if (busy) return; busy = true; const b = $("#btnImport"); b.textContent = "읽는 중… (약 10초)"; b.disabled = true;
   try {
@@ -650,6 +677,7 @@ $("#btnImport").onclick = async () => {
 /* ---------- 통계 비교 (입력 화면 캡처 ↔ 과거 처방) ---------- */
 let RX = null, rxBusy = false;
 let RXHIST = [], RXVIEW = null;                          // 저장된 기록 목록 / 지금 불러 보고 있는 기록
+let RXDIR = "";                                          // 기록이 저장되는 폴더
 const rxOpen = new Set();                               // 펼쳐 둔 접기 목록
 const won = v => v == null ? "?" : Math.round(v).toLocaleString("ko-KR") + "원";      // 금액은 항상 원을 붙인다
 const num = v => v == null ? "?" : v.toLocaleString("ko-KR", {maximumFractionDigits: 2});
@@ -663,6 +691,7 @@ async function onRxResult(r) {                           // 붙여넣기·끌어
   if (!r) return;
   if (r.state) RX = r.state;
   if (r.history) RXHIST = r.history;
+  if (r.history_dir) RXDIR = r.history_dir;
   if (tab === "rx") render();
   if (r.cancelled) return;
   if (r.different) {
@@ -746,12 +775,13 @@ function rxReportHtml(st = RX) {
   return out;
 }
 function rxHistoryHtml() {
-  const rows = RXHIST.map(h => `<button class="hrow ${RXVIEW && RXVIEW.id === h.id ? "on" : ""}" data-hist="${esc(h.id)}" title="누르면 저장해 둔 결과를 그대로 봅니다">
+  const rows = RXHIST.map(h => `<div class="hwrap"><button class="hrow ${RXVIEW && RXVIEW.id === h.id ? "on" : ""}" data-hist="${esc(h.id)}" title="누르면 저장해 둔 결과를 그대로 봅니다">
       <b>${esc(h.hospital)}</b> <span class="sub">${+h.month.slice(5)}월 처방</span>
       <div class="l2"><span>${won(h.total)}</span>${h.base ? `<span>${delta(h.base_total, h.total)}</span>` : ""}</div>
-      <div class="l2"><span>${esc(h.saved_at)} 저장</span>${h.manager ? `<span>${esc(h.manager)}</span>` : ""}${h.verified ? "" : `<span class="warn">확인 필요</span>`}</div></button>`).join("");
+      <div class="l2"><span>${esc(h.saved_at)} 저장</span>${h.manager ? `<span>${esc(h.manager)}</span>` : ""}${h.verified ? "" : `<span class="warn">확인 필요</span>`}</div></button><button class="hdel" data-histdel="${esc(h.id)}" title="이 기록 지우기">삭제</button></div>`).join("");
   return `<div class="dh"><h2>기록 <small style="color:var(--sub);font-weight:600">${RXHIST.length}건</small></h2></div>
-    <div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>`;
+    <div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>
+    <div class="hfoot"><div>저장 위치</div><div class="path">${esc(RXDIR)}</div><a href="#" data-histdir="1">📁 폴더 열기</a></div>`;
 }
 function rxHtml() {
   if (!RX) return `<div class="empty">불러오는 중…</div>`;
@@ -766,6 +796,23 @@ document.addEventListener("click", async e => {         // 오른쪽 기록 열�
   if (r.history) RXHIST = r.history;
   if (!r.ok) { toast(r.error, 7000); render(); return; }
   RXVIEW = r.record; render(); $("#main").scrollTop = 0;
+});
+document.addEventListener("click", async e => {         // 기록 지우기 / 기록 폴더 열기
+  const del = e.target.closest("[data-histdel]"), dir = e.target.closest("[data-histdir]");
+  if (dir) {
+    e.preventDefault();
+    const r = await call("rx_open_history");
+    if (!r.ok) toast(r.error, 7000);
+    return;
+  }
+  if (!del) return;
+  const id = del.dataset.histdel, h = RXHIST.find(x => x.id === id);
+  if (!h || !confirm(`${h.hospital} ${+h.month.slice(5)}월 처방 기록을 지울까요?\n지운 기록은 되돌릴 수 없습니다.`)) return;
+  const r = await call("rx_delete", id);
+  if (r.history) RXHIST = r.history;
+  if (r.ok && RXVIEW && RXVIEW.id === id) RXVIEW = null;
+  render();
+  toast(r.ok ? "기록을 지웠습니다" : r.error, r.ok ? 3000 : 7000);
 });
 document.addEventListener("click", e => {                // 제약사 줄을 누르면 그 아래 품목별 금액을 열고 닫는다(다시 그려도 유지)
   const m = e.target.closest("tr.mkrow");
@@ -792,6 +839,51 @@ document.addEventListener("toggle", e => { const k = e.target.dataset && e.targe
 document.addEventListener("paste", e => {                // 그림은 파이썬이 클립보드에서 직접 읽는다(점이 그대로여야 읽힌다)
   if (tab !== "rx" || (e.target.closest && e.target.closest("input,textarea,select"))) return;
   e.preventDefault(); rxAct("rx_paste");
+});
+
+/* ---------- 정산불가 기준 (정산 대시보드의 기준표를 읽기만 한다) ---------- */
+let CRIT = null, critQ = "", critFlag = "";
+const critOpen = new Set();                             // 이력을 펼쳐 둔 줄
+const critKey = s => s.replace(/\(주\)|\s/g, "").toLowerCase();
+async function critLoad() {
+  try { CRIT = await call("criteria_state"); }
+  catch (e) { CRIT = {ok: false, error: `기준표를 읽지 못했습니다: ${e}`}; }
+  if (tab === "crit") render();
+}
+function critHtml() {
+  const flags = [["", "전체"], ["변경", "변경 (표 수정 필요)"], ["신규", "신규"], ["확인", "대화에서 확인됨"], ["반영", "표에 반영함"]];
+  return `<div class="crit"><div class="card"><div class="row"><input type="search" id="critQ" placeholder="제약사 검색" value="${esc(critQ)}" autocomplete="off">
+      <select id="critFlag">${flags.map(([v, t]) => `<option value="${v}" ${v === critFlag ? "selected" : ""}>${t}</option>`).join("")}</select><b id="critCount"></b></div>
+    <div class="sub" id="critNote"></div><div id="critBody"></div></div></div>`;
+}
+function critHistory(name) {                             // 대시보드와 같은 규칙: 괄호·공백 앞 이름이 서로 포함되면 같은 제약사
+  const key = name.replace(/[\(\[\s].*$/, "") || name;
+  const hs = CRIT.history.filter(h => h.n.includes(key) || key.includes(h.n)).sort((a, b) => b.d.localeCompare(a.d));
+  return hs.length ? hs.map(h => `<div><b>${esc(h.d)}</b> ${esc(h.x)}</div>`).join("") : `<span class="sub">대화에서 언급된 이력이 없습니다.</span>`;
+}
+function critDraw() {
+  const body = $("#critBody");
+  if (!CRIT) { body.innerHTML = `<div class="empty">불러오는 중…</div>`; return; }
+  if (!CRIT.ok) { $("#critCount").textContent = $("#critNote").textContent = ""; body.innerHTML = `<div class="alert">${esc(CRIT.error)}<div class="sub">${esc(CRIT.path)}</div></div>`; return; }
+  const q = critKey(critQ);
+  const rows = CRIT.rows.map((r, k) => [r, k]).filter(([r]) => (!critFlag || r.flag === critFlag) && critKey(r.name).includes(q));
+  $("#critCount").textContent = `${rows.length}곳`;
+  $("#critNote").textContent = `정산 대시보드의 기준표를 그대로 보여줍니다${CRIT.saved_at ? ` (${CRIT.saved_at} 저장분)` : ""}. 수정은 정산 대시보드에서 합니다. 빨간 「대화」는 아직 표에 반영 안 한 최신값이고, 줄을 누르면 기준 이력이 보입니다.`;
+  const cell = (r, i) => `<td>${esc(r.values[i] || "-")}${r.latest[i] ? `<div class="latest">대화: ${esc(r.latest[i])}</div>` : ""}</td>`;
+  body.innerHTML = rows.length ? `<table><tr><th>제약사</th><th>최소 인정금액</th><th>제출 인정기간</th><th>신규소액 정산기간</th><th>코드삭제·기타 조건</th><th>최신화 날짜</th><th>변동</th></tr>${rows.map(([r, k]) => {
+    const open = critOpen.has(k), need = r.flag === "변경" || r.flag === "신규";
+    return `<tr class="cr" data-crit="${k}"><td class="nm"><span class="arrow">${open ? "▾" : "▸"}</span> <b>${esc(r.name)}</b></td>${cell(r, 0)}${cell(r, 1)}${cell(r, 2)}<td class="etc">${esc(r.etc)}</td><td class="nm">${esc(r.updated || "-")}</td>
+      <td>${r.flag ? `<span class="flag ${need ? "need" : ""}">${esc(r.flag)}</span>` : ""}${r.source ? `<div class="sub">${esc(r.source)}</div>` : ""}</td></tr>${open ? `<tr class="crh"><td colspan="7">${critHistory(r.name)}</td></tr>` : ""}`;
+  }).join("")}</table>` : `<div class="empty">맞는 제약사가 없습니다.</div>`;
+}
+document.addEventListener("input", e => { if (e.target.id === "critQ") { critQ = e.target.value; critDraw(); } });
+document.addEventListener("change", e => { if (e.target.id === "critFlag") { critFlag = e.target.value; critDraw(); } });
+document.addEventListener("click", e => {
+  const row = e.target.closest("tr[data-crit]");
+  if (!row) return;
+  const k = +row.dataset.crit;
+  critOpen.has(k) ? critOpen.delete(k) : critOpen.add(k);
+  critDraw();
 });
 
 let started = false;
