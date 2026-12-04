@@ -189,7 +189,7 @@ class App(TkinterDnD.Tk):
 
         tk.Label(form, text="제약사명", **L).pack(side="left", padx=(12, 2))
         self._pharma_cb = SuggestEntry(form, self._pharma_var, width=22, font=("Segoe UI", 10),
-                                       marked_fn=self._checked_pharma_norms, open_on_empty_click=True)
+                                       marked_fn=self._marked_pharma_norms, open_on_empty_click=True)
         self._pharma_cb.pack(side="left")
         for v in (self._hospital_var, self._pharma_var):
             v.trace_add("write", self._on_text_change)
@@ -233,7 +233,8 @@ class App(TkinterDnD.Tk):
 
         self._thumb_panel.set_exported(0)
         self._notes = NotesPanel(body, on_edit=self._on_note_edit, on_delete=self._on_pharma_delete,
-                                 on_draft=self._on_note_draft, width=NOTES_W)
+                                 on_draft=self._on_note_draft,
+                                 on_nostats=self._on_nostats, width=NOTES_W)
         self._notes.panel.pack(side="right", fill="y", padx=(4, 0))
         self._pw = tk.PanedWindow(body, orient="horizontal", sashwidth=8, sashrelief="flat", bg="#242424",
                                   bd=0, opaqueresize=True)       # 가운데 바를 끌어 좌우 창 크기 조절
@@ -318,6 +319,7 @@ class App(TkinterDnD.Tk):
                     if host == h and norm(p) not in have and k not in self._settings.hidden]
         self._notes.set_data(h, entries, self._pharma_var.get())
         self._sync_pending()
+        self._refresh_notes_status()
         if known:
             self._refresh_notes_done()
 
@@ -360,6 +362,33 @@ class App(TkinterDnD.Tk):
         self._notes.set_done(self._checked_pharma_norms())
         done, total = self._photos.hospital_progress(self._files.files, self._thumb_panel.checked_paths)
         self._hosp_lbl.config(text=f"완료거래처 : {done}/{total}")
+
+    def _month_status(self, hospital):
+        """이번 달 작업 엑셀에 기록된, 그 병원·고른 처방월의 제약사별 상태 {norm: [상태, ...]}."""
+        m = rxmonth.parse(self._month_var.get())
+        return self._ledger.month_status(hospital, m, rxmonth.year_for(m)) if hospital and m else {}
+
+    def _refresh_notes_status(self):
+        self._notes.set_status(self._month_status(self._notes.hospital))
+
+    def _marked_pharma_norms(self):
+        """제약사 드롭다운의 ✓: 이번에 체크한 사진 + 작업 엑셀에서 처리가 끝난 제약사 (일부만 끝난 것은 뺀다)."""
+        status = self._month_status(self._hospital_var.get().strip())
+        done = {k for k, s in status.items() if all(x in ledger.FINISHED for x in s)}
+        partial = {k for k, s in status.items() if k not in done and any(x in ledger.FINISHED for x in s)}
+        return (self._checked_pharma_norms() | done) - partial
+
+    def _on_nostats(self, hospital, pharma, on):
+        """특이사항의 '통계없음' 체크: 고른 처방월의 작업 엑셀 줄을 통계없음으로 (끄면 미처리로)."""
+        if not self._ensure_out_dir():
+            self._refresh_notes_status()
+            return
+        place = self._place()
+        m = rxmonth.parse(self._month_var.get())
+        self._ledger.set_work_path(place.work, place.previous)
+        self._ledger.set_nostats(hospital, rxmonth.label(m), rxmonth.year_for(m), pharma, on,
+                                 rxmonth.label(datetime.date.today().month))
+        self._st.config(text=f"엑셀 반영 중… {hospital} / {pharma} {self._month_var.get()} 통계없음 {'표시' if on else '해제'}")
 
     def _schedule_notes(self):
         if self._notes_job:
@@ -930,8 +959,13 @@ class App(TkinterDnD.Tk):
                 self._apply_master()
                 left = self._ledger.pending
                 self._st.config(text=f"엑셀 반영 완료: {ev.message}" + (f"  (남은 {left}건)" if left else ""))
+            elif ev.kind == "status":
+                self._apply_master()
+                self._refresh_notes_status()
+                self._st.config(text=f"엑셀 반영 완료: {ev.message}")
             elif ev.kind == "error":
                 self._xl_fail.append(ev.message)
+                self._refresh_notes_status()               # 실패한 체크는 엑셀 상태로 되돌린다
         if self._xl_fail and self._ledger.pending <= 0:
             msg, self._xl_fail = self._xl_fail[0], []
             messagebox.showwarning("엑셀", f"엑셀 반영 실패: {msg}")

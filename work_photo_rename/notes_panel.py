@@ -3,22 +3,26 @@
 - 제약사마다 이름 + 메모 입력칸. 칸 밖을 누르거나 Ctrl+Enter를 누르면 저장(on_edit 호출).
 - 이전 달 기록을 이월해서 보여줄 땐 이름 옆에 '9월 기록'처럼 출처를 작게 표시한다.
 - 지금 입력 중인 제약사는 강조하고 맨 위로 스크롤한다.
+- 제약사마다 '통계없음' 체크칸 (on_nostats). 작업 엑셀에서 이미 처리한 제약사는 이름 앞에 ✓, 일부만 끝났으면 '1/2'.
 - 이력에 없는 신규 제약사는 맨 위에 '신규' 칸(set_pending)으로 보여준다. 저장 전 글자는 on_draft 로만 넘긴다.
 """
 import tkinter as tk
 
+from ledger import DONE, FINISHED, NOSETTLE, NOSTATS
 from names import norm
 
-PANEL_W = 230
+PANEL_W = 265
 BG, ROW_BG, ROW_ON = "#33363a", "#43474c", "#2f6aa8"      # 어두운 화면 속에서도 구분되게 밝은 회색
 TEXT_BG = "#565b61"
 
 
 class NotesPanel:
-    def __init__(self, parent, *, on_edit, on_delete=None, on_draft=None, width=PANEL_W):
+    def __init__(self, parent, *, on_edit, on_delete=None, on_draft=None, on_nostats=None, width=PANEL_W):
         self._on_edit = on_edit
         self._on_draft = on_draft
         self._on_delete = on_delete
+        self._on_nostats = on_nostats
+        self._status = {}                   # {norm(제약사): [상태, ...]} 작업 엑셀의 처방월 상태
         self._hospital = ""
         self._done = set()                  # 작업이 끝난(체크된) 제약사 이름(정규화) — 이름 앞에 ✓
         self._rows = []                     # {norm, frame, text, original, pharma}
@@ -51,6 +55,11 @@ class NotesPanel:
         f = self.panel.focus_get()
         return isinstance(f, tk.Text) and str(f).startswith(str(self.panel))
 
+    @property
+    def hospital(self):
+        """지금 보여 주고 있는 병원."""
+        return self._hospital
+
     # ── 내용 ────────────────────────────────────────────────────────────
 
     def set_data(self, hospital, entries, current_pharma=""):
@@ -58,6 +67,7 @@ class NotesPanel:
         if self.has_focus():
             return
         self.commit_pending()
+        keep = self.canvas.yview()[0] if hospital == self._hospital else None    # 같은 병원을 다시 그릴 땐 보던 위치 유지
         self._hospital = hospital
         for w in self.list_frame.winfo_children():
             w.destroy()
@@ -66,7 +76,12 @@ class NotesPanel:
         for g in entries:
             self._add_row(g)
         self.highlight(current_pharma)
-        self.canvas.yview_moveto(0)
+        if keep is None:
+            self.canvas.yview_moveto(0)
+        else:
+            self.list_frame.update_idletasks()
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+            self.canvas.yview_moveto(keep)
 
     def set_pending(self, hospital, pharma, text=""):
         """신규 제약사 칸을 맨 위에 둔다 (pharma 가 비면 없앤다). 다른 칸은 건드리지 않는다.
@@ -102,6 +117,12 @@ class NotesPanel:
                          padx=4)
         if not pending:                     # 신규 칸은 아직 목록에 없는 제약사라 지울 것이 없다
             close.pack(side="right")
+        var = tk.BooleanVar(value=False)
+        nostats = tk.Checkbutton(top, text="통계없음", variable=var, bg=ROW_BG, fg="#d6d9dc", selectcolor=TEXT_BG,
+                                 activebackground=ROW_BG, activeforeground="white", disabledforeground="#80858b",
+                                 font=("Malgun Gothic", 8), bd=0, highlightthickness=0, padx=0, pady=0, cursor="hand2")
+        if not pending and self._on_nostats:
+            nostats.pack(side="right")
         name = tk.Label(top, text=self._title(g["pharma"]), bg=ROW_BG, fg="#f2f2f2", font=("Malgun Gothic", 9, "bold"),
                         anchor="w")
         name.pack(side="left")
@@ -115,21 +136,45 @@ class NotesPanel:
         txt.bind("<KeyRelease>", lambda e, t=txt: self._fit(t), add="+")        # 내용만큼만 줄을 늘린다
         txt.bind("<Configure>", lambda e, t=txt: self._fit(t), add="+")         # 폭이 바뀌면 줄바꿈도 다시 계산
         row = {"norm": norm(g["pharma"]), "frame": fr, "text": txt, "original": g.get("note", ""),
-               "pharma": g["pharma"], "labels": (top, name, tag, close), "pending": pending}
+               "pharma": g["pharma"], "labels": (top, name, tag, close), "pending": pending, "var": var, "check": nostats}
+        nostats.config(command=lambda r=row: self._on_nostats(self._hospital, r["pharma"], r["var"].get()))
         self._rows.insert(0, row) if pending else self._rows.append(row)
         close.bind("<Button-1>", lambda e, r=row: self._delete(r))
         close.bind("<Enter>", lambda e, c=close: c.config(fg="#ff6b6b"))
         close.bind("<Leave>", lambda e, c=close: c.config(fg="#b8bdc3"))
         txt.bind("<FocusOut>", lambda e, r=row: self._commit(r))
         txt.bind("<Control-Return>", lambda e, r=row: (self._commit(r), "break")[1])
-        for w in (fr, top, name, tag, close):
+        self._show_state(row)
+        for w in (fr, top, name, tag, close, nostats):
             w.bind("<MouseWheel>", self._on_wheel)
         # 메모 칸은 높이를 내용에 맞추므로 안쪽 스크롤이 필요 없다 — 휠은 패널 스크롤로 넘긴다
         # (기본 동작은 칸 자체만 움직이려 해서, 칸이 패널을 덮으면 휠이 먹통처럼 보였다)
         txt.bind("<MouseWheel>", lambda e: (self._on_wheel(e), "break")[1])
 
     def _title(self, pharma):
+        states = self._status.get(norm(pharma), [])
+        finished = [s for s in states if s in FINISHED]
+        if states and len(finished) == len(states):
+            extra = "·".join(dict.fromkeys(s for s in finished if s not in (DONE, NOSTATS)))     # 통계없음은 체크칸이 보여 준다
+            return f"✓ {pharma}" + (f" ({extra})" if extra else "")
+        if finished:
+            return f"{len(finished)}/{len(states)} {pharma}"
         return ("✓ " if norm(pharma) in self._done else "") + pharma
+
+    def _show_state(self, row):
+        """이름 앞 표시와 통계없음 체크칸을 현재 상태에 맞춘다."""
+        row["labels"][1].config(text=self._title(row["pharma"]))
+        states = self._status.get(row["norm"], [])
+        on = NOSTATS in states
+        row["var"].set(on)
+        closed = bool(states) and all(s in (DONE, NOSETTLE) for s in states)        # 이미 입력이 끝난 건은 바꿀 것이 없다
+        row["check"].config(state="disabled" if closed and not on else "normal")
+
+    def set_status(self, status):
+        """작업 엑셀의 {norm(제약사): [상태, ...]} 를 받아 표시를 갱신한다."""
+        self._status = dict(status)
+        for r in self._rows:
+            self._show_state(r)
 
     def set_done(self, norms):
         """체크된(작업 끝낸) 제약사 이름 집합을 받아 각 칸 이름 앞에 ✓ 를 붙이거나 뗀다."""
@@ -195,6 +240,7 @@ class NotesPanel:
             r["frame"].config(bg=bg)
             for w in r["labels"]:
                 w.config(bg=bg)
+            r["check"].config(bg=bg, activebackground=bg)
             if on:
                 target = r
         if target is not None:

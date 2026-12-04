@@ -563,6 +563,56 @@ def set_status(path, month, manager, hospital, pharma, status):
         wb.close()
 
 
+def month_status(rows, hospital, month, year):
+    """MasterExcel.rows 에서 그 병원·처방월(처방 연도 year)의 제약사별 상태 목록 {norm(제약사): [상태 문자열, ...]}.
+    줄 하나가 사진 한 장이라, 목록 길이가 건수이고 FINISHED 인 것이 처리 끝난 수다."""
+    m = rxmonth.parse(month)
+    out = {}
+    for r in rows:
+        if hospital_key(r["hospital"]) != hospital_key(hospital) or not rxmonth.same(r["rx_month"], m):
+            continue
+        period = rxmonth.period_of(r["year"], r["rx_month"], r["input_month"])
+        if r["year"] != year and not (period and period[0] == year):
+            continue
+        out.setdefault(norm(r["pharma"]), []).append(str(r["status"] or "").strip())
+    return out
+
+
+def set_nostats(path, hospital, month, year, pharma, on, input_month=None, manager_hint=None):
+    """그 병원·처방월·제약사를 '통계없음'으로 표시(on)하거나 되돌린다(off).
+    on: 처리 안 된 줄(통계이월 포함)을 모두 통계없음으로. 그 건의 줄이 하나도 없으면 새 줄을 넣는다.
+        입력완료·정산불가 줄은 건드리지 않는다.
+    off: 통계없음 줄을 미처리(상태 비움)로 되돌린다.
+    반환: 바꾸거나 넣은 줄 수."""
+    wb = openpyxl.load_workbook(path)
+    try:
+        ws = _sheet(wb)
+        sc = Schema.of(ws)
+        same = [r for r in range(2, ws.max_row + 1)
+                if ws.cell(r, sc.hospital).value
+                and hospital_key(_text(ws, r, sc.hospital)) == hospital_key(hospital)
+                and rxmonth.same(_text(ws, r, sc.rx_month), month) and _year_matches(ws, sc, r, year)
+                and norm(clean_pharma(_text(ws, r, sc.pharma))) == norm(pharma)]
+        if on and not same:
+            mark_done(path, hospital, month, year, pharma, input_month, manager_hint, NOSTATS)
+            return 1
+        if on:
+            todo = [r for r in same if _text(ws, r, sc.status) not in (DONE, NOSETTLE, NOSTATS)]
+        else:
+            todo = [r for r in same if _text(ws, r, sc.status) == NOSTATS]
+        for r in todo:
+            ws.cell(r, sc.status).value = NOSTATS if on else None
+            ws.cell(r, sc.mark).value = 1 if on else None
+            if on and input_month and not ws.cell(r, sc.input_month).value:
+                ws.cell(r, sc.input_month).value = input_month
+        if todo:
+            wb.calculation.fullCalcOnLoad = True
+            _save_safely(wb, path)
+        return len(todo)
+    finally:
+        wb.close()
+
+
 def set_notes(path, hospital, pharma, text):
     """엑셀(path)에서 그 병원·제약사 줄들의 특이사항을 text로 바꾼다 (월 무관). 바꾼 줄 수 반환."""
     wb = openpyxl.load_workbook(path)
@@ -716,7 +766,7 @@ def _carry_source(base, work):
 
 # ── 장부: 화면이 쓰는 단 하나의 입구 ─────────────────────────────────────
 
-LedgerEvent = namedtuple("LedgerEvent", "kind message")     # kind: "done" | "note" | "error"
+LedgerEvent = namedtuple("LedgerEvent", "kind message")     # kind: "done" | "note" | "status" | "error"
 
 
 class Ledger:
@@ -732,6 +782,7 @@ class Ledger:
         self.previous = None                   # 작업 엑셀을 새로 만들 때 이어 올 지난달 작업 엑셀 (모르면 None)
         self._base_master = None
         self._master = None
+        self._work_master = None              # 이번 달 작업 엑셀만 (처리 상태 표시용)
         self._jobs = queue.Queue()
         self._events = queue.Queue()
         self._marked = {}                      # 사진 -> 이미 반영한 (병원, 월, 제약사)
@@ -753,6 +804,10 @@ class Ledger:
         k = memo_key(hospital, pharma)
         return not any(memo_key(r["hospital"], r["pharma"]) == k for r in self._base_master.rows)
 
+    def month_status(self, hospital, month, year):
+        """이번 달 작업 엑셀에서 그 병원·처방월의 제약사별 상태 목록 (규칙은 month_status). 작업 엑셀이 없으면 {}."""
+        return month_status(self._work_master.rows, hospital, month, year) if self._work_master else {}
+
     def load(self):
         """기본파일을 (다시) 읽는다. 실패하면 예외."""
         self._base_master = MasterExcel(str(self.base))
@@ -764,12 +819,14 @@ class Ledger:
         self._rebuild()
 
     def _rebuild(self):
+        self._work_master = None
         if not self._base_master:
             return
         self._master = self._base_master
         if self.work and self.work.exists():
             try:
-                self._master = self._base_master.merged_with(MasterExcel(str(self.work)))
+                self._work_master = MasterExcel(str(self.work))
+                self._master = self._base_master.merged_with(self._work_master)
             except Exception:
                 pass
 
@@ -795,6 +852,19 @@ class Ledger:
         self._jobs.put(("note", None, (hospital, pharma, text), self.work, None, None, None))
         return True
 
+    def set_nostats(self, hospital, month, year, pharma, on, input_month):
+        """특이사항의 '통계없음' 체크를 작업 엑셀에 반영하도록 맡긴다 (작업 엑셀이 없으면 새로 만든다)."""
+        if on:
+            self.hidden.discard(memo_key(hospital, pharma))
+        else:
+            for photo, key in list(self._marked.items()):    # 되돌린 뒤 같은 사진을 다시 저장해도 반영되게
+                if key[0] == hospital and norm(key[2]) == norm(pharma):
+                    del self._marked[photo]
+        mgr = self._master.manager_of(hospital) if self._master else None
+        self.pending += 1
+        self._jobs.put(("status", None, (hospital, month, pharma, on), self.work, year, input_month,
+                        (mgr, None, self.previous, None)))
+
     def poll(self):
         """끝난 일의 결과를 모두 꺼낸다 (화면 스레드에서 호출). 이력이 바뀌었으면 self.master 도 갱신돼 있다."""
         out = []
@@ -802,8 +872,15 @@ class Ledger:
             while True:
                 kind, photo, key, payload = self._events.get_nowait()
                 self.pending -= 1
-                if kind == "done":
+                if kind == "status":
+                    count, work_master = payload
+                    self._work_master = work_master
+                    self._master = (self._base_master.merged_with(work_master) if self._base_master else work_master)
+                    what = "통계없음 표시" if key[3] else "통계없음 해제"
+                    out.append(LedgerEvent("status", f"{key[0]} / {key[2]} {what} ({count}줄)"))
+                elif kind == "done":
                     result, work_master = payload
+                    self._work_master = work_master
                     self._master = (self._base_master.merged_with(work_master) if self._base_master else work_master)
                     out.append(LedgerEvent("done", f"{self.work.name if self.work else ''} {result[1]}행 "
                                                    + (f"{key[3]}로 변경" if result[0] == "updated" else f"{key[3]} 새 행 추가")))
@@ -839,12 +916,16 @@ class Ledger:
                     set_notes(str(work), *key)
                     self._events.put(("note", None, None, None))
                 else:
-                    hospital, month, pharma, status = key
+                    hospital, month, pharma, status = key          # kind "status" 면 마지막 값은 켜기/끄기
                     mgr, note, previous, old = mgr
                     if not work.exists():
                         work.parent.mkdir(parents=True, exist_ok=True)
                         source = previous if previous and previous.exists() else _carry_source(self.base, work)
                         create_work_file(str(source), str(work), input_month)   # 이번 달 정산분(없으면 전월분 복사)으로 시작
+                    if kind == "status":
+                        count = set_nostats(str(work), hospital, month, year, pharma, status, input_month, mgr)
+                        self._events.put(("status", None, key, (count, MasterExcel(str(work)))))
+                        continue
                     if old:
                         result = fix_row(str(work), old, hospital, month, year, pharma, input_month, mgr, status, note)
                     else:
