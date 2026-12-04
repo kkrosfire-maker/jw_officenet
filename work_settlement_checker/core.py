@@ -11,7 +11,7 @@ import schedule
 from shared import ledger, names
 
 
-def build_view(year, month, deadlines, rows, rules, today):
+def build_view(year, month, deadlines, rows, rules, today, ignored=()):
     book = names.NameBook.from_names([r.pharma for r in rows])
     groups = defaultdict(OrderedDict)         # 정규화 제약사 → {(담당자,병원): [줄들]}
     for r in rows:
@@ -53,7 +53,7 @@ def build_view(year, month, deadlines, rows, rules, today):
         if k in linked:
             continue
         pend = sum(1 for rs in groups[k].values() for r in rs if not r.done)
-        missing.append(dict(pharma=display, pending=pend, hospitals=len(groups[k])))
+        missing.append(dict(pharma=display, pending=pend, hospitals=len(groups[k]), ignored=k in ignored))
     missing.sort(key=lambda m: (-m["pending"], m["pharma"]))
 
     t = today.isoformat()

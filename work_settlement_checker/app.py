@@ -56,7 +56,8 @@ class Api(rx_compare.RxApi):
         except Exception as e:                      # 엑셀 파일 손상·잠김 등
             rows, out["error"] = [], f"작업 엑셀을 읽지 못했습니다: {e}"
         rules = store.load_rules()
-        out["view"] = core.build_view(year, month, deadlines or [], rows, rules, today)
+        out["view"] = core.build_view(year, month, deadlines or [], rows, rules, today,
+                                      store.load_ignored(year, month))
         out["rules"] = rules.to_json()
         return out
 
@@ -171,6 +172,11 @@ class Api(rx_compare.RxApi):
     def link(self, raw, pharma):
         """마감표의 이름(raw)을 엑셀 제약사(pharma)에 연결해 기억한다. pharma가 '-'면 '우리 거래 없음'으로 무시."""
         return self.add_rule("alias", raw, pharma)
+
+    def ignore_missing(self, year, month, pharma, on):
+        """'마감일을 못 찾음' 목록에서 그 달만 숨기거나(on) 다시 보이게 한다. 엑셀·이름 규칙은 건드리지 않는다."""
+        store.set_ignored(year, month, pharma, on)
+        return dict(ok=True)
 
     def add_rule(self, kind, frm, to):
         rules = store.load_rules()

@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from schedule import Deadline, Rules
-from shared import closing
+from shared import closing, names
 
 
 def data_dir():
@@ -72,6 +72,20 @@ def saved_months():
         if "year" in o:
             out.append((o["year"], o["month"]))
     return out
+
+
+def load_ignored(year, month):
+    """'확인 필요'에서 그 달만 무시하기로 한 제약사 이름(정규화) 집합."""
+    return set(_read("ignored.json", {}).get(f"{year % 100:02d}{month:02d}", []))
+
+
+def set_ignored(year, month, pharma, on):
+    d = _read("ignored.json", {})
+    key = f"{year % 100:02d}{month:02d}"
+    now = set(d.get(key, []))
+    (now.add if on else now.discard)(names.norm(pharma))
+    d[key] = sorted(now)
+    _write("ignored.json", d)
 
 
 def load_rules():

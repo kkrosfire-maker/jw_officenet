@@ -313,7 +313,7 @@ function renderHead() {
   $("#month").innerHTML = S.months.map(([y, m]) => `<option value="${y}-${m}" ${y === S.year && m === S.month ? "selected" : ""}>${y}년 ${m}월</option>`).join("");
   const chip = (scope, cls, text) => `<span class="chip ${cls} ${cur === scope ? "on" : ""}" data-chip="${scope}">${text}</span>`;
   $("#chips").innerHTML = S.has_deadlines && !preview() ? chip("pending", s.pending ? "today" : "ok", `미처리 ${s.pending}`) + chip("all", "mid", `이번 달 ${s.total}건`) + chip("done", "ok", `완료 ${s.done}`) : "";
-  const need = v.unlinked.filter(u => u.garbled).length + v.missing.filter(m => m.pending).length;
+  const need = v.unlinked.filter(u => u.garbled).length + v.missing.filter(m => m.pending && !m.ignored).length;
   $("#nav").innerHTML = [["cal", "달력"], ["mgr", "담당자별"], ["fix", "확인 필요" + (need ? `<span class="badge">${need}</span>` : "")], ["rx", "통계 비교"], ["crit", "정산불가 기준"]]
     .map(([k, t]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("");
 }
@@ -516,7 +516,8 @@ function rulesHtml() {
 }
 function fixHtml() {
   if (preview()) return NEED_XL + rulesHtml();
-  const v = S.view, miss = v.missing.filter(m => m.pending);
+  const v = S.view, found = v.missing.filter(m => m.pending), miss = found.filter(m => !m.ignored), skipped = found.filter(m => m.ignored);
+  const missTable = (list, label, on) => `<table><tr><th>제약사</th><th>미처리 건</th><th>병원 수</th><th></th></tr>${list.map(m => `<tr><td>${esc(m.pharma)}</td><td>${m.pending}</td><td>${m.hospitals}</td><td><button data-miss="${esc(m.pharma)}" data-on="${on}">${label}</button></td></tr>`).join("")}</table>`;
   const opts = () => `<option value="">제약사 선택…</option>` + [...new Set([...miss.map(m => m.pharma), ...v.pharmas])].map(p => `<option>${esc(p)}</option>`).join("");
   const row = (u, k) => `<tr><td>${S.month}/${u.day}</td><td><b>${esc(u.name)}</b>${u.hour ? ` (${u.hour}시)` : ""}</td>
        <td><select data-sel="${k}">${opts()}</select></td><td><button data-link="${k}">연결</button> <button data-ign="${k}">거래 없음</button></td></tr>`;
@@ -524,7 +525,8 @@ function fixHtml() {
   const all = v.unlinked.map((u, k) => [u, k]), bad = all.filter(([u]) => u.garbled), rest = all.filter(([u]) => !u.garbled);
   return `<div class="card"><h3>이번 달 거래 제약사인데 마감일을 못 찾음 (${miss.length})</h3>` + (miss.length ?
       `<p style="color:var(--sub);margin:0 0 8px">마감표에 다른 이름으로 적혀 있거나 읽기에 실패했을 수 있습니다. 아래 "참고" 목록에서 알맞은 이름을 찾아 연결해 주세요.</p>
-       <table><tr><th>제약사</th><th>미처리 건</th><th>병원 수</th></tr>${miss.map(m => `<tr><td>${esc(m.pharma)}</td><td>${m.pending}</td><td>${m.hospitals}</td></tr>`).join("")}</table>` : `<div style="color:var(--ok)">없음 ✔</div>`) + `</div>` +
+       ${missTable(miss, "무시", 1)}` : `<div style="color:var(--ok)">없음 ✔</div>`) +
+    (skipped.length ? `<details style="margin-top:10px"><summary style="cursor:pointer;color:var(--sub)">${S.month}월에 무시한 제약사 ${skipped.length}곳</summary>${missTable(skipped, "되돌리기", 0)}</details>` : "") + `</div>` +
     `<div class="card"><h3>글자를 못 읽은 이름 (${bad.length})</h3>` + (bad.length ?
       `<p style="color:var(--sub);margin:0 0 8px">마감표 이미지에서 이름이 깨져 읽혔습니다. 어느 제약사인지 골라 <b>연결</b>해 주세요.</p><table>${head}${bad.map(([u, k]) => row(u, k)).join("")}</table>` : `<div style="color:var(--ok)">없음 ✔</div>`) + `</div>` +
     `<div class="card"><details><summary style="cursor:pointer;font-weight:700">참고: 이번 달 거래 병원이 없는 제약사 ${rest.length}곳 (대부분 정상 — 열어서 볼 필요 없음)</summary>
@@ -597,7 +599,8 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("click", async e => {
   const l = e.target.closest("[data-link]"), g = e.target.closest("[data-ign]"),
-    add = e.target.closest("[data-addrule]"), del = e.target.closest("[data-delrule]");
+    add = e.target.closest("[data-addrule]"), del = e.target.closest("[data-delrule]"), miss = e.target.closest("[data-miss]");
+  if (miss) { await call("ignore_missing", S.year, S.month, miss.dataset.miss, miss.dataset.on === "1"); await load(S.year, S.month); }
   if (add) {
     const k = add.dataset.addrule, r = await call("add_rule", k, $(`#rule-${k}-from`).value, $(`#rule-${k}-to`).value);
     if (!r.ok) { toast(`규칙을 넣지 못했습니다: ${r.error}`, 6000); return; }

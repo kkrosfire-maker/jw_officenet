@@ -36,6 +36,12 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(len(v["notices"]), 1)
         self.assertIn("삼익제약", [m["pharma"] for m in v["missing"]])      # 마감일 못 찾은 제약사
 
+    def test_ignored_missing_is_flagged(self):
+        dls = [schedule.Deadline(5, "동성제약")]
+        v = core.build_view(2026, 11, dls, rows(), None, dt.date(2026, 11, 10), {names.norm("(주)삼익제약")})
+        self.assertEqual([m["pharma"] for m in v["missing"] if m["ignored"]], ["삼익제약"])
+        self.assertTrue(any(not m["ignored"] for m in v["missing"]))
+
     def test_summary_overdue_and_today(self):
         v = self.view([schedule.Deadline(6, "삼익제약"), schedule.Deadline(10, "대한뉴팜"), schedule.Deadline(13, "이든파마")])
         s = v["summary"]
