@@ -2,6 +2,8 @@
 
   - 화면 글자는 번짐 없는 굴림 12px 라서, Windows 글꼴로 만든 본과 점 하나까지 같을 때만 읽는다.
     다르면 추측하지 않고 못 읽은 칸(None)으로 두며 그 칸의 그림을 남긴다.
+  - 선택한 칸의 빨간 테두리는 지우고 읽는다(색이 있는 캡처에서).
+  - 입력용 빈 줄(보험코드 칸이 비고 단가·수량이 0이거나 빈 줄)은 못 읽은 것이 아니라 자료가 없는 줄이다.
   - 원본 크기의 캡처만 읽힌다(JPG 압축·크기 변경은 읽지 않는다).
   - 창 전체든 표만 자른 것이든 된다. 머리글 줄과 REQUIRED 열이 보여야 한다.
   - 처방월·정산월은 창 전체 캡처에만 있다. 거래처명은 칸이 잘려 읽지 않고 그림만 남긴다.
@@ -74,6 +76,7 @@ class Capture:
     settle_month: str = ""
     hospital_image: object = field(default=None, repr=False)
     name: str = ""
+    blank: list = field(default_factory=list)           # 입력용 빈 줄의 순번(rows 에 넣지 않는다)
 
 
 # ── 글자 ───────────────────────────────────────────────────────────────
@@ -248,6 +251,17 @@ def _value(cell, name):
     return float(s.replace(",", ""))
 
 
+def _empty(cell):
+    """글자가 하나도 없는 칸."""
+    return not (cell < _INK).any()
+
+
+def _input_row(values, cells):
+    """입력하려고 비어 있는 줄인가: 보험코드가 비어 있고 단가·수량이 모두 0 이거나 빈 칸.
+    글자가 있는데 못 읽은 칸은 빈 칸이 아니므로 그대로 '못 읽은 칸'이 된다."""
+    return _empty(cells["code"]) and all(values[n] == 0 or _empty(cells[n]) for n in VALUES if n != "code")
+
+
 def _months(g, head_top):
     """표 위의 처방월·정산월 칸. 같은 x 에 위아래로 두 날짜가 있을 때만 읽는다(하나만 보이면 어느 쪽인지 모른다)."""
     ink = g[:head_top] < _INK_DIM
@@ -274,12 +288,28 @@ def _gray(source):
     return g
 
 
+def _unselected(g, source):
+    """선택한 칸의 빨간 테두리를 흰색으로 지운 회색 그림. 테두리가 칸 안쪽 위아래 줄까지 들어와 글자로 읽히기 때문."""
+    if isinstance(source, np.ndarray):
+        color = source if source.ndim == 3 else None
+    else:
+        data = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
+        color = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if color is None:
+        return g
+    b, green, r = (color[:, :, i] for i in range(3))
+    out = g.copy()
+    out[(r >= 180) & (green <= 90) & (b <= 90)] = 255
+    return out
+
+
 def read(source, name=""):
     """캡처(파일 경로·PNG 바이트·배열) → Capture. 표를 찾지 못하면 NotCapture."""
     g = _gray(source)
     if not name and isinstance(source, (str, Path)):
         name = Path(source).name
     columns, data, total, head_top = _layout(g, _headers(g < _INK))
+    g = _unselected(g, source)
 
     read_rows = []
     for y in data:
@@ -293,7 +323,14 @@ def read(source, name=""):
     if not starts:
         raise NotCapture("순번을 읽지 못했습니다.")
     start = starts.most_common(1)[0][0]
-    rows = [Row(**{**v, "seq": start + i}, images=c) for i, (v, c) in enumerate(read_rows)]
+    rows, blank = [], []
+    for i, (v, c) in enumerate(read_rows):
+        if _input_row(v, c):
+            blank.append(start + i)
+        else:
+            rows.append(Row(**{**v, "seq": start + i}, images=c))
+    if not rows:
+        raise NotCapture("자료 줄이 없습니다.")
 
     totals = dict.fromkeys(QTY_FIELDS + ("amount",))
     if total:
@@ -301,7 +338,7 @@ def read(source, name=""):
             if n in columns:
                 totals[n] = _value(_cell(g, columns[n], total), n)
     rx, settle, hospital = _months(g, head_top)
-    return Capture(rows, totals, rx, settle, hospital, name)
+    return Capture(rows, totals, rx, settle, hospital, name, blank)
 
 
 # ── 여러 장 ────────────────────────────────────────────────────────────
@@ -314,12 +351,13 @@ class Merged:
     settle_month: str = ""
     hospital_image: object = field(default=None, repr=False)
     changed: list = field(default_factory=list)         # (순번, 항목, 앞 캡처 값, 뒤 캡처 값) — 뒤 것을 쓴다
+    blank: set = field(default_factory=set)             # 입력용 빈 줄의 순번 — 빠진 순번으로 치지 않는다
 
     @property
     def missing(self):
         """1번부터 마지막 순번까지에서 빠진 순번."""
         have = {r.seq for r in self.rows}
-        return [n for n in range(1, max(have, default=0) + 1) if n not in have]
+        return [n for n in range(1, max(have, default=0) + 1) if n not in have and n not in self.blank]
 
     @property
     def unread(self):
@@ -405,7 +443,8 @@ def merge(captures, fixes=None):
     for (seq, n), v in (fixes or {}).items():
         if seq in rows and n in VALUES:
             setattr(rows[seq], n, v)
-    return Merged([rows[s] for s in sorted(rows)], totals, months["rx_month"], months["settle_month"], hospital, changed)
+    return Merged([rows[s] for s in sorted(rows)], totals, months["rx_month"], months["settle_month"], hospital, changed,
+                  {s for c in captures for s in c.blank})
 
 
 def main(argv=None):

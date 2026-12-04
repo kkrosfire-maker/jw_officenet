@@ -168,6 +168,49 @@ class ReadTest(unittest.TestCase):
 
 
 @unittest.skipUnless(Path(capture.FONT_FILE).exists(), "굴림 글꼴이 없는 PC")
+class InputRowTest(unittest.TestCase):
+    """선택한 칸의 빨간 테두리와 입력 화면의 빈 줄(보험코드는 비고 단가·수량은 0)."""
+
+    @staticmethod
+    def select(a, box):
+        """실제 화면처럼 칸 안쪽 가장자리에 두께 2의 빨간 테두리를 두른 색 그림."""
+        out = cv2.cvtColor(a, cv2.COLOR_GRAY2BGR)
+        x0, y0, x1, y1 = box
+        for i in range(2):
+            cv2.rectangle(out, (x0 + i, y0 + i), (x1 - 1 - i, y1 - 1 - i), (0, 0, 255), 1)
+        return out
+
+    def test_selected_value_cell_is_still_read(self):
+        a, boxes = screen()
+        for name in ("code", "price", "prev_qty", "qty_out", "qty_in"):
+            png = cv2.imencode(".png", self.select(a, boxes[(5, name)]))[1].tobytes()
+            for source in (self.select(a, boxes[(5, name)]), png):
+                self.assertEqual(capture.merge([capture.read(source)]).problems(), [], name)
+
+    def blanked(self, seq, selected="product", lines=LINES + [("000000000", 0, 0, 0, 0)]):
+        a, boxes = screen(lines, total=(7554.5, 500))
+        for name in ("maker", "code", "product"):
+            x0, y0, x1, y1 = boxes[(seq, name)]
+            a[y0:y1, x0:x1] = 255
+        return self.select(a, boxes[(seq, selected)])
+
+    def test_trailing_input_row_is_not_reported(self):
+        for selected in ("product", "code", "qty_out"):
+            c = capture.read(self.blanked(6, selected))
+            self.assertEqual((len(c.rows), c.blank), (5, [6]), selected)
+            self.assertEqual(capture.merge([c]).problems(), [], selected)
+
+    def test_inserted_row_in_the_middle_is_not_missing(self):
+        lines = LINES[:2] + [("000000000", 0, 0, 0, 0)] + LINES[2:]
+        m = capture.merge([capture.read(self.blanked(3, lines=lines))])
+        self.assertEqual((m.missing, m.problems()), ([], []))
+
+    def test_empty_code_with_a_quantity_is_still_reported(self):
+        a = self.blanked(2, lines=LINES)
+        self.assertEqual(capture.merge([capture.read(a)]).unread, [(2, "code")])
+
+
+@unittest.skipUnless(Path(capture.FONT_FILE).exists(), "굴림 글꼴이 없는 PC")
 class MergeTest(unittest.TestCase):
     total = (7554.5, 500)
 
