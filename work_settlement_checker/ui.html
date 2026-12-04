@@ -805,7 +805,8 @@ async function copyHistoryImage() {
   try { await document.fonts.load('700 16px "Pretendard Variable"'); } catch (e) {}
   const FONT = '"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif', COLS = 4, CW = 270, CH = 90, GAP = 10, PAD = 24, HH = 96, GH = 40;
   const W = PAD * 2 + COLS * CW + (COLS - 1) * GAP, NONE = "담당자 없음";
-  const groups = groupBy(RXHIST, h => h.manager || NONE)          // 묶음 안 순서는 화면 목록 그대로(최근 저장이 위)
+  const byName = [...RXHIST].sort((a, b) => a.hospital.localeCompare(b.hospital, "ko") || b.month.localeCompare(a.month));   // 묶음 안은 병원 가나다순
+  const groups = groupBy(byName, h => h.manager || NONE)
     .sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || a[0].localeCompare(b[0], "ko"));
   const H = HH + 8 + groups.reduce((n, [, list]) => n + GH + Math.ceil(list.length / COLS) * (CH + GAP), 0) + 36;
   const SC = Math.min(2, 16000 / H);                              // 기록이 아주 많아도 캔버스 한계를 넘지 않게
