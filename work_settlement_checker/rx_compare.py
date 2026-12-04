@@ -1,11 +1,14 @@
 """'통계 비교' 탭 — 화면과 work_rx_rawdata_converter(캡처 읽기·비교·담당자)를 잇는다. 해석·비교 규칙은 그쪽에만 있다.
 
-넣은 캡처와 고친 값은 창이 열려 있는 동안만 기억한다. rawdata·담당자 파일 위치는 compare.json 에 남긴다.
-원본 파일은 읽기만 한다.
+넣은 캡처와 고친 값은 창이 열려 있는 동안만 기억한다.
+rawdata 는 work_rx_rawdata_converter 폴더의 파일을 모두 합쳐 읽는다(담당자 파일 위치는 compare.json).
+원본 파일은 읽기만 한다. 화면에서 고르거나 놓은 rawdata 는 그 폴더에 복사해 넣는다.
 """
 import base64
+import datetime as dt
 import json
 import os
+import shutil
 import sys
 import threading
 from dataclasses import asdict
@@ -107,7 +110,8 @@ class Session:
             return {}
 
     def set_file(self, kind, path):
-        """kind 'raw'·'master'. path 가 비면 자동으로 되돌린다. 읽을 수 있는 파일만 기억한다."""
+        """kind 'raw' = rawdata 를 모으는 폴더에 복사해 넣는다. 'master' = 담당자 파일 위치를 기억(비면 자동).
+        읽을 수 있는 파일만 받는다. 문제가 있으면 오류 문구."""
         _, _, managers, reader = _modules()
         if path:
             try:
@@ -117,23 +121,64 @@ class Session:
                     managers.load(path)
             except Exception as e:
                 return f"{Path(path).name} 을(를) 읽지 못했습니다: {e}"
+        if kind == "raw":
+            try:
+                return self._store_raw(Path(path)) if path else None
+            except OSError as e:
+                return f"{Path(path).name} 을(를) 복사하지 못했습니다: {e}"
         d = self._settings()
         d[kind] = str(path or "")
         (store.data_dir() / "compare.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         return None
 
-    def raw_path(self):
-        """가장 최근에 받은 rawdata — 바탕화면과, 직접 고른 파일의 폴더에서 이름(받은 시각)이 가장 늦은 것.
-        이름이 다른 파일을 직접 골랐으면 그 파일."""
-        picked = self._settings().get("raw")
-        picked = Path(picked) if picked and Path(picked).is_file() else None
-        if picked and not is_raw(picked):
-            return picked
-        folders = [Path(os.environ.get("SETTLEMENT_RAW_DIR") or Path.home() / "Desktop")]
-        if picked:
-            folders.append(picked.parent)
-        found = [p for d in folders for p in d.glob(RAW_PATTERN)] + ([picked] if picked else [])
-        return max(found, key=lambda p: p.name) if found else None
+    # ---- rawdata ----
+    def raw_dir(self):
+        env = os.environ.get("SETTLEMENT_RAW_DIR")
+        if env:
+            return Path(env)
+        if getattr(sys, "frozen", False):         # dist\정산알림.exe 기준의 원래 폴더
+            return Path(sys.executable).resolve().parents[2] / "work_rx_rawdata_converter"
+        return _modules()[3].RAW_DIR
+
+    def _store_raw(self, src):
+        folder = self.raw_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        if src.resolve().parent == folder.resolve() and is_raw(src):
+            return None
+        stem = src.stem if is_raw(src) else f"처방데이터_엑셀_{dt.datetime.fromtimestamp(src.stat().st_mtime):%Y%m%d%H%M%S}"
+        target, n = folder / f"{stem}.xlsx", 2
+        while target.exists():
+            if target.read_bytes() == src.read_bytes():
+                return None
+            target, n = folder / f"{stem}_{n}.xlsx", n + 1
+        shutil.copy2(src, target)
+        return None
+
+    def raw_data(self):
+        """→ (합친 줄, [(파일, 줄)] 받은 시각 순, [못 읽은 파일 설명])."""
+        reader = _modules()[3]
+        parts, bad = [], []
+        for p in reader.raw_files(self.raw_dir()):
+            try:
+                parts.append((p, self._load(p, lambda q: reader.read(q).lines)))
+            except Exception as e:
+                bad.append(f"{p.name}: {e}")
+        return reader.merge_lines([lines for _, lines in parts]), parts, bad
+
+    def raw_request(self, today):
+        """달이 바뀌어 새 rawdata 가 필요하면 요청 문구, 아니면 None.
+        필요한 것: 이번 달에 받은 파일이고, 지지난달 처방(지난달에 입력을 마친 달)이 들어 있을 것."""
+        compare = _modules()[1]
+        with self.lock:
+            _, parts, _ = self.raw_data()
+        this_month = f"{today:%Y%m}"
+        need = compare.shift(f"{today:%Y-%m}", -2)
+        for path, lines in parts:
+            stamp = path.stem.replace("처방데이터_엑셀_", "")[:6]
+            if stamp >= this_month and any(x.rx_month == need for x in lines):
+                return None
+        return (f"{today.month}월 통계 비교에 쓸 새 처방 rawdata 를 주세요. "
+                f"{int(need[5:])}월 처방까지 들어 있게 새로 받아 넣어 주세요.")
 
     def master_path(self):
         _, _, managers, _ = _modules()
@@ -251,14 +296,21 @@ class Session:
     # ---- 화면에 줄 내용 ----
     def state(self):
         with self.lock:
-            raw, master = None, None
+            master = None
             out = dict(raw=None, master=None, captures=[], table=None, report=None, error=None)
             try:
                 capture, compare, managers, reader = _modules()
-                raw, master = self.raw_path(), self.master_path()
-                out["raw"] = raw and dict(name=raw.name, path=str(raw))
+                master = self.master_path()
+                lines, parts, bad = self.raw_data()
+                if parts:
+                    months = sorted({x.rx_month for x in lines})
+                    span = f"{months[0]} ~ {months[-1]}" if months else "처방 없음"
+                    out["raw"] = dict(name=f"{span} (파일 {len(parts)}개)",
+                                      path="\n".join(str(p) for p, _ in parts))
                 out["master"] = master and dict(name=master.name, path=str(master))
                 out["captures"] = [dict(name=c.name, first=c.rows[0].seq, last=c.rows[-1].seq) for c in self.captures]
+                if bad:
+                    out["error"] = "읽지 못한 rawdata 가 있습니다 — " + " / ".join(bad)
                 if not self.captures:
                     return out
                 read = capture.merge(self.captures)
@@ -275,16 +327,15 @@ class Session:
                     unread=[dict(seq=s, field=n, label=capture.HEADERS[n], value=self.fixes.get((s, n)),
                                  product=_data_url(rows[s].images.get("product")),
                                  image=_data_url(rows[s].images.get(n))) for s, n in read.unread])
-                if raw is None:
-                    out["error"] = "rawdata(처방데이터_엑셀_*.xlsx)를 찾지 못했습니다. 바탕화면에 두거나 직접 골라 주세요."
+                if not parts:
+                    out["error"] = out["error"] or f"rawdata(처방데이터_엑셀_*.xlsx)가 없습니다. '넣기'로 고르거나 {self.raw_dir()} 폴더에 넣어 주세요."
                     return out
-                self._compare(out, merged, entries, raw, master, compare, managers, reader)
+                self._compare(out, merged, entries, lines, master, compare, managers)
             except Exception as e:                  # 파일 손상·잠김 등은 화면에 알린다
                 out["error"] = f"비교하지 못했습니다: {e}"
             return out
 
-    def _compare(self, out, merged, entries, raw, master, compare, managers, reader):
-        lines = self._load(raw, lambda p: reader.read(p).lines)
+    def _compare(self, out, merged, entries, lines, master, compare, managers):
         book = self._load(master, managers.load) if master else None
         latest = max((x.rx_month for x in lines), default="")
         known = self.month or merged.rx_month

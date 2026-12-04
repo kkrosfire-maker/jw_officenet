@@ -66,7 +66,7 @@ class SessionTest(unittest.TestCase):
 
     def test_empty_state_shows_files(self):
         st = self.s.state()
-        self.assertEqual((st["raw"]["name"], st["table"], st["error"]), (self.raw.name, None, None))
+        self.assertEqual((st["raw"]["name"], st["table"], st["error"]), ("2026-08 ~ 2026-10 (파일 1개)", None, None))
 
     def test_capture_gives_report_and_state_is_json(self):
         self.assertEqual(self.s.add(self.png(), "a.png"), dict(ok=True))
@@ -130,19 +130,40 @@ class SessionTest(unittest.TestCase):
         st = api.rx_choose("1111111111")["state"]
         self.assertEqual((st["report"]["base"], st["hospital"]["chosen"]), ("2026-10", True))
 
-    def test_newest_rawdata_wins_and_bad_file_is_not_remembered(self):
-        newer = self.rawdata("처방데이터_엑셀_20261201000000.xlsx")
-        self.assertEqual(self.s.raw_path(), newer)
+    def test_partial_newer_file_keeps_older_months(self):
+        wb = openpyxl.Workbook()
+        wb.active.append(HEAD)
+        wb.active.append(["2026-11", "가나의원", "111-11-11111", "정산", "640000001", "빠질약", 5000, 1000, 5, "가제약"])
+        wb.save(self.dir / "처방데이터_엑셀_20261204000000.xlsx")
+        lines, parts, bad = self.s.raw_data()
+        self.assertEqual((sorted({x.rx_month for x in lines}), len(parts), bad),
+                         (["2026-08", "2026-09", "2026-10", "2026-11"], 2, []))
+
+    def test_same_hospital_month_uses_the_later_file(self):
+        before = len(self.s.raw_data()[0])
+        self.rawdata("처방데이터_엑셀_20261201000000.xlsx")
+        self.assertEqual(len(self.s.raw_data()[0]), before)
+
+    def test_picked_rawdata_is_copied_in_and_bad_file_is_not(self):
         other = self.dir / "sub"
         other.mkdir()
         (other / "x.xlsx").write_bytes(b"broken")
         self.assertIsNotNone(self.s.set_file("raw", str(other / "x.xlsx")))
-        self.assertEqual(self.s.raw_path(), newer)
-        named = self.rawdata("다른이름.xlsx")
+        self.assertEqual(len(self.s.raw_data()[1]), 1)
+        named = self.raw.rename(other / "다른이름.xlsx")
         self.assertIsNone(self.s.set_file("raw", str(named)))
-        self.assertEqual(self.s.raw_path(), named)
-        self.assertIsNone(self.s.set_file("raw", ""))
-        self.assertEqual(self.s.raw_path(), newer)
+        self.assertIsNone(self.s.set_file("raw", str(named)))        # 같은 파일을 또 넣어도 하나
+        parts = self.s.raw_data()[1]
+        self.assertEqual(len(parts), 1)
+        self.assertTrue(rx_compare.is_raw(parts[0][0]))
+        self.assertTrue(named.exists())
+
+    def test_new_month_asks_for_new_rawdata(self):
+        from datetime import date
+        self.assertIsNotNone(self.s.raw_request(date(2026, 12, 4)))      # 11월에 받은 파일뿐
+        self.rawdata("처방데이터_엑셀_20261202000000.xlsx")
+        self.assertIsNone(self.s.raw_request(date(2026, 12, 4)))
+        self.assertIn("11월 처방", self.s.raw_request(date(2027, 1, 2)))
 
     def test_no_rawdata_is_said(self):
         self.raw.unlink()

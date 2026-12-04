@@ -409,26 +409,26 @@ def render(r, problems=()):
     return "\n".join(out)
 
 
-def latest_raw(folder=None):
-    """바탕화면의 가장 최근 `처방데이터_엑셀_*.xlsx`."""
-    found = sorted(Path(folder or Path.home() / "Desktop").glob("처방데이터_엑셀_*.xlsx"), key=lambda p: p.name)
+def folder_raws(folder=None):
+    """이 폴더의 `처방데이터_엑셀_*.xlsx` 전부(받은 시각 순)."""
+    found = reader.raw_files(folder)
     if not found:
         raise FileNotFoundError("rawdata(처방데이터_엑셀_*.xlsx)를 찾지 못했습니다. --raw 로 알려 주세요.")
-    return found[-1]
+    return found
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="통계 입력 캡처와 과거 처방 비교")
     ap.add_argument("captures", nargs="+", help="입력 화면 캡처(여러 장이면 순번으로 이어 붙인다)")
-    ap.add_argument("--raw", help="받은 rawdata (기본: 바탕화면의 가장 최근 파일)")
+    ap.add_argument("--raw", help="받은 rawdata (기본: 이 폴더의 파일을 모두 합침)")
     ap.add_argument("--hospital", help="병원 이름 일부 또는 사업자번호 (자동으로 못 찾을 때)")
     ap.add_argument("--month", help="입력 중인 처방월 YYYY-MM (캡처에 안 보일 때)")
     ap.add_argument("--master", help="담당자 기준 파일")
     a = ap.parse_args(argv)
     try:
         merged = capture.merge([capture.read(p) for p in a.captures])
-        raw_path = Path(a.raw) if a.raw else latest_raw()
-        lines = reader.read(raw_path).lines
+        raws = [Path(a.raw)] if a.raw else folder_raws()
+        lines = reader.merge_lines([reader.read(p).lines for p in raws])
         book = managers.load(a.master or managers.MASTER)
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
@@ -460,7 +460,7 @@ def main(argv=None):
 
     hit = next((c for c in found if c.biz == biz), None)
     problems = merged.problems() + ([f"보험코드를 못 읽어 빠진 순번: {', '.join(map(str, lost))}"] if lost else [])
-    print(f"rawdata: {raw_path.name} · 캡처 {len(a.captures)}장 {len(merged.rows)}줄")
+    print(f"rawdata: {', '.join(p.name for p in raws)} · 캡처 {len(a.captures)}장 {len(merged.rows)}줄")
     print(f"병원 판단: 전월수량 {hit.hits}/{hit.total} 일치" if hit else "병원 판단: 직접 지정(전월수량 일치 없음)")
     print("처방월: " + ("직접 지정" if a.month else "화면에서 읽음" if merged.rx_month else "전월수량으로 추정") + "\n")
     print(render(compare(entries, lines, biz, month, book), problems))

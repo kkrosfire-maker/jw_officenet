@@ -59,6 +59,10 @@ class Api(rx_compare.RxApi):
         out["view"] = core.build_view(year, month, deadlines or [], rows, rules, today,
                                       store.load_ignored(year, month))
         out["rules"] = rules.to_json()
+        try:
+            out["raw_ask"] = self._rx.raw_request(today)
+        except Exception:                           # rawdata 확인 실패가 마감 화면을 막지 않게
+            out["raw_ask"] = None
         return out
 
     def import_image(self, year=None, month=None):
@@ -124,6 +128,19 @@ class Api(rx_compare.RxApi):
             path = folder / f"{safe}_({dt.datetime.now():%y%m%d_%H%M%S}).png"
             path.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
             return dict(ok=True, path=str(path), clip=self._clipboard_image(path))
+        except Exception as e:
+            return dict(ok=False, error=str(e))
+
+    def copy_image(self, data_url):
+        """이미지를 파일로 남기지 않고 클립보드에만 넣는다('통계 비교' 기록 요약)."""
+        import base64
+        import tempfile
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "copy.jpg"
+                path.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
+                ok = self._clipboard_image(path)
+            return dict(ok=ok, error=None if ok else "클립보드에 넣지 못했습니다.")
         except Exception as e:
             return dict(ok=False, error=str(e))
 
@@ -359,7 +376,8 @@ def main():
         serve(int(sys.argv[sys.argv.index("--serve") + 1]))
         return
     if "--notify" in sys.argv:
-        text = notify_text(Api().state())
+        state = Api().state()
+        text = " / ".join(t for t in (notify_text(state), state.get("raw_ask")) if t)
         if text:
             toast("정산 마감 알림", text)
         return

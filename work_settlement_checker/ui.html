@@ -60,6 +60,7 @@ aside{display:none;background:var(--card);border-left:1px solid var(--line);over
 body.dragging::after{content:"작업 엑셀(.xlsx) 또는 마감표 이미지(.png·.jpg)를 여기에 놓으세요";position:fixed;inset:12px;border:3px dashed var(--g3);border-radius:18px;background:rgba(230,239,233,.92);color:var(--brand);font-size:22px;font-weight:800;display:flex;align-items:center;justify-content:center;z-index:50;pointer-events:none}
 .alert{background:var(--late-soft);color:var(--late);padding:10px 14px;border-radius:8px;margin-bottom:12px}
 .alert.info{background:var(--brand-soft);color:var(--brand)}
+#rawAsk .alert{margin:8px 20px;font-weight:700}
 .bar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .bar .hint{color:var(--sub);font-size:13px}
 
@@ -129,6 +130,7 @@ body.dragging::after{content:"작업 엑셀(.xlsx) 또는 마감표 이미지(.p
 /* 상세 패널 */
 .dh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .dh h2{font-size:16px;margin:0;flex:1}
+.dh .histcopy{display:inline-flex;padding:6px 8px;border-radius:8px}.histcopy svg{width:16px;height:16px}
 .x{padding:2px 9px}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .tag{background:var(--brand-soft);color:var(--brand);border-radius:999px;padding:2px 6px 2px 10px;font-size:12px;font-weight:700}
@@ -260,6 +262,7 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
   <div class="chips" id="chips"></div>
   <nav id="nav"></nav>
 </header>
+<div id="rawAsk"></div>
 <div class="body" id="body">
   <main id="main"></main>
   <aside id="side"></aside>
@@ -287,10 +290,18 @@ async function call(name, ...args) {
   return await r.json();
 }
 let lastJson = "";
+let rawAsked = false;                          // 새 rawdata 요청 창은 실행할 때 한 번만(위쪽 띠는 계속 보인다)
+async function pickRaw() { await rxAct("rx_pick_file", "raw"); await load(S.year, S.month); }
+function askRaw() {
+  if (rawAsked || !S.raw_ask) return;
+  rawAsked = true;
+  if (confirm(`${S.raw_ask}\n\n지금 파일을 고를까요?`)) pickRaw();
+}
 async function load(y, m, quiet) {
   const ns = await call("state", y || null, m || null);
   const j = JSON.stringify(ns);
   S = ns;
+  setTimeout(askRaw, 300);
   if (quiet && j === lastJson) return;          // 자동 새로고침: 바뀐 게 없으면 화면(열어둔 목록)을 건드리지 않음
   lastJson = j;
   $("#stamp").textContent = new Date().toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit"}) + " 기준";
@@ -309,6 +320,7 @@ const SCOPE_FN = {all: () => true, pending: i => !i.done, done: i => i.done, ove
 const preview = () => S.view.sheet.length > 0;          // 작업 엑셀 줄이 없어 마감표만 보여주는 상태
 const NEED_XL = `<div class="empty">작업 엑셀을 넣으면 담당자·병원별 처리 상태가 보입니다.</div>`;
 function renderHead() {
+  $("#rawAsk").innerHTML = S.raw_ask ? `<div class="alert">${esc(S.raw_ask)} <button onclick="pickRaw()">파일 선택</button></div>` : "";
   const v = S.view, s = v.summary, cur = F && !F.date && !F.manager ? F.scope : null;
   $("#month").innerHTML = S.months.map(([y, m]) => `<option value="${y}-${m}" ${y === S.year && m === S.month ? "selected" : ""}>${y}년 ${m}월</option>`).join("");
   const chip = (scope, cls, text) => `<span class="chip ${cls} ${cur === scope ? "on" : ""}" data-chip="${scope}">${text}</span>`;
@@ -715,13 +727,13 @@ const productCells = (i, images) => `<td>${i.product ? esc(i.product) : `${image
 const rxTable = (head, rows) => rows.length ? `<div class="tscroll"><table><tr>${head}</tr>${rows.join("")}</table></div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
 const rxFold = (key, title, body) => `<details data-fold="${key}" ${rxOpen.has(key) ? "open" : ""}><summary>${title}</summary>${body}</details>`;
 function rxInputHtml() {
-  const file = (kind, label, f) => `<span class="sub">${label}: <b title="${esc(f ? f.path : "")}">${f ? esc(f.name) : "못 찾음"}</b></span> <button data-rxfile="${kind}">바꾸기</button>`;
+  const file = (kind, label, f, act = "바꾸기") => `<span class="sub">${label}: <b title="${esc(f ? f.path : "")}">${f ? esc(f.name) : "못 찾음"}</b></span> <button data-rxfile="${kind}">${act}</button>`;
   const caps = RX.captures.map((c, i) => `<span class="cap">${esc(c.name)} · ${c.first}~${c.last}번<button data-rxremove="${i}" title="이 캡처 빼기">✕</button></span>`).join("");
   return `<div class="card"><div class="dropbox">입력 화면을 캡처해서 <b>Ctrl+V</b> 로 붙여넣거나, 캡처 파일을 이 창에 끌어다 놓으세요
       <div class="row"><button class="primary" data-rxdo="rx_paste">붙여넣기</button><button data-rxdo="rx_pick_captures">파일 선택</button>${caps ? `<button data-rxdo="rx_reset">처음부터 (다음 병원)</button>` : ""}</div>
       <div class="sub">창 전체를 찍으면 처방월까지 읽습니다. 긴 표는 여러 장 넣으세요. 마우스는 숫자 밖에 두세요.</div></div>
     ${caps ? `<div class="row" style="margin-bottom:8px">${caps}</div>` : ""}
-    <div class="row">${file("raw", "rawdata", RX.raw)}<span style="width:12px"></span>${file("master", "담당자 파일", RX.master)}</div></div>`;
+    <div class="row">${file("raw", "rawdata", RX.raw, "넣기")}<span style="width:12px"></span>${file("master", "담당자 파일", RX.master)}</div></div>`;
 }
 function rxTableHtml() {
   const t = RX.table, h = RX.hospital;
@@ -783,10 +795,63 @@ function rxHistoryHtml() {
       <b>${esc(h.hospital)}</b> <span class="sub">${+h.month.slice(5)}월 처방</span>
       <div class="l2"><span>${won(h.total)}</span>${h.base ? `<span>${delta(h.base_total, h.total)}</span>` : ""}</div>
       <div class="l2"><span>${esc(h.saved_at)} 저장</span>${h.manager ? `<span>${esc(h.manager)}</span>` : ""}${h.verified ? "" : `<span class="warn">확인 필요</span>`}</div></button><button class="hdel" data-histdel="${esc(h.id)}" title="이 기록 지우기">삭제</button></div>`).join("");
-  return `<div class="dh"><h2>기록 <small style="color:var(--sub);font-weight:600">${RXHIST.length}건</small></h2></div>
+  return `<div class="dh"><h2>기록 <small style="color:var(--sub);font-weight:600">${RXHIST.length}건</small></h2>${RXHIST.length ? `<button class="histcopy" data-histcopy="1" title="기록 전체를 담당자별 4열 그림(jpg)으로 복사" aria-label="기록 전체 복사">${COPY_ICON}</button>` : ""}</div>
     <div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>
     <div class="hfoot"><div>저장 위치</div><div class="path">${esc(RXDIR)}</div><a href="#" data-histdir="1">📁 폴더 열기</a></div>`;
 }
+/* 기록 전체 → 담당자별 4열 그림 한 장(jpg)을 만들어 클립보드에 복사 */
+async function copyHistoryImage() {
+  if (!RXHIST.length) return;
+  try { await document.fonts.load('700 16px "Pretendard Variable"'); } catch (e) {}
+  const FONT = '"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif', COLS = 4, CW = 270, CH = 90, GAP = 10, PAD = 24, HH = 96, GH = 40;
+  const W = PAD * 2 + COLS * CW + (COLS - 1) * GAP, NONE = "담당자 없음";
+  const groups = groupBy(RXHIST, h => h.manager || NONE)          // 묶음 안 순서는 화면 목록 그대로(최근 저장이 위)
+    .sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || a[0].localeCompare(b[0], "ko"));
+  const H = HH + 8 + groups.reduce((n, [, list]) => n + GH + Math.ceil(list.length / COLS) * (CH + GAP), 0) + 36;
+  const SC = Math.min(2, 16000 / H);                              // 기록이 아주 많아도 캔버스 한계를 넘지 않게
+  const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+  cv.width = W * SC; cv.height = H * SC; ctx.scale(SC, SC);
+  const text = (t, x, y, font, color) => { ctx.font = `${font} ${FONT}`; ctx.fillStyle = color; ctx.fillText(t, x, y); return ctx.measureText(t).width; };
+  const fit = (t, mw) => { if (ctx.measureText(t).width <= mw) return t; while (t.length > 1 && ctx.measureText(t + "…").width > mw) t = t.slice(0, -1); return t + "…"; };
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#003C24"; ctx.fillRect(0, 0, W, HH);
+  text("JUNGWON UNIUS  ·  정산 알림", PAD, 30, "800 12px", "#c8f169");
+  text("통계 비교 기록 요약", PAD, 62, "800 24px", "#fff");
+  text(`전체 ${RXHIST.length}건  ·  담당자 ${groups.length}명`, PAD, 84, "600 13px", "#cfe6d6");
+  let y = HH + 8;
+  groups.forEach(([who, list]) => {
+    const w = text(who, PAD, y + 28, "800 17px", "#003C24");
+    text(`${list.length}건`, PAD + w + 8, y + 28, "600 13px", "#6b7a72");
+    y += GH;
+    list.forEach((h, i) => {
+      const x = PAD + (i % COLS) * (CW + GAP), cy = y + Math.floor(i / COLS) * (CH + GAP), inner = CW - 24;
+      ctx.beginPath(); ctx.roundRect(x + .5, cy + .5, CW - 1, CH - 1, 10); ctx.strokeStyle = "#d5ded8"; ctx.lineWidth = 1; ctx.stroke();
+      const month = `${+h.month.slice(5)}월 처방`;
+      ctx.font = `600 12px ${FONT}`; const mw = ctx.measureText(month).width;
+      ctx.font = `800 15px ${FONT}`; const nw = text(fit(h.hospital, inner - mw - 6), x + 12, cy + 26, "800 15px", "#0d1a14");
+      text(month, x + 12 + nw + 6, cy + 26, "600 12px", "#6b7a72");
+      text(won(h.total), x + 12, cy + 52, "800 16px", "#0d1a14");
+      if (h.base) {                                              // delta() 와 같은 표기
+        const d = Math.round(h.total - h.base_total), p = h.base_total ? ` (${d >= 0 ? "+" : ""}${Math.round(d / h.base_total * 100)}%)` : "";
+        ctx.textAlign = "right";
+        text(`${d > 0 ? "+" : ""}${won(d)}${p}`, x + CW - 12, cy + 74, "700 13px", d > 0 ? "#c62828" : d < 0 ? "#1565c0" : "#6b7a72");
+        ctx.textAlign = "left";
+      }
+      if (!h.verified) { ctx.textAlign = "right"; text("확인 필요", x + CW - 12, cy + 52, "800 12px", "#c62828"); ctx.textAlign = "left"; }
+      text(`${h.saved_at.slice(5)} 저장`, x + 12, cy + 74, "500 11px", "#8a968f");
+    });
+    y += Math.ceil(list.length / COLS) * (CH + GAP);
+  });
+  text(`정원유니어스 · ${new Date().toLocaleString("ko-KR")} 기준`, PAD, H - 14, "500 11px", "#8a968f");
+  const r = await call("copy_image", cv.toDataURL("image/jpeg", .95));
+  toast(r && r.ok ? `기록 ${RXHIST.length}건 그림 복사됨 — 카톡 입력창에서 Ctrl+V` : `그림 복사 실패: ${r && r.error}`, 7000);
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-histcopy]");
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  try { await copyHistoryImage(); } catch (x) { toast(`그림을 만들지 못했습니다: ${x}`, 7000); } finally { b.disabled = false; }
+});
 function rxHtml() {
   if (!RX) return `<div class="empty">불러오는 중…</div>`;
   if (RXVIEW) return `<div class="rx"><div class="viewing">저장된 기록 · ${esc(RXVIEW.saved_at)} 저장 <button data-rxback="1">지금 작업으로 돌아가기</button></div>${RXVIEW.state.report ? rxReportHtml(RXVIEW.state) : ""}</div>`;

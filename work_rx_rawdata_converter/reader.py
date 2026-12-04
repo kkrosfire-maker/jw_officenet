@@ -149,6 +149,27 @@ def _find_header(wb, mapping):
     raise MissingColumns(*best[1:])
 
 
+RAW_PATTERN = "처방데이터_엑셀_*.xlsx"      # 내려받은 rawdata 이름. 뒤의 숫자는 받은 시각(yyyymmddhhmmss)
+RAW_DIR = Path(__file__).resolve().parent     # rawdata 를 모아 두는 곳(담당자 기준 파일과 같은 폴더)
+
+
+def raw_files(folder=None):
+    """폴더의 rawdata, 받은 시각(이름) 순."""
+    return sorted(Path(folder or RAW_DIR).glob(RAW_PATTERN), key=lambda p: p.name)
+
+
+def merge_lines(files):
+    """받은 시각 순의 [파일별 줄 목록] → 합친 줄. 같은 병원·처방월은 나중에 받은 파일 것만 쓴다.
+    그래서 이번 달치만 받아도 앞선 달은 먼저 받은 파일에서 남는다."""
+    taken = {}
+    for lines in files:
+        part = {}
+        for x in lines:
+            part.setdefault((x.biz, x.rx_month), []).append(x)
+        taken.update(part)
+    return [x for group in taken.values() for x in group]
+
+
 def read(path, mapping=None):
     """원본 파일 → RawData. mapping = {항목: 이 파일에서의 머리글 이름}."""
     with open_copy(path) as wb:
