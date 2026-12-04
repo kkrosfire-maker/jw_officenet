@@ -275,8 +275,8 @@ const ORDERS = {mgr: "담당자 > 제약사 > 병원", pharma: "제약사 > 병�
 const SCOPES = [["all","전체"],["pending","미처리"],["done","완료"]];     // 버튼 순서(클릭하면 기본으로 미처리가 먼저 열린다)
 let S = null, tab = "cal", mgr = "", busy = false, showDoneMgrs = false;
 let F = null;            // 상세 패널 조건 {scope, date, manager}. null이면 패널 닫힘
-let order = (() => { try { return localStorage.getItem("order") || "mgr"; } catch (e) { return "mgr"; } })();
-if (!ORDERS[order]) order = "mgr";
+let order = (() => { try { return localStorage.getItem("order2") || "hosp"; } catch (e) { return "hosp"; } })();
+if (!ORDERS[order]) order = "hosp";
 
 async function call(name, ...args) {
   if (window.pywebview) {
@@ -354,7 +354,8 @@ function calHtml() {
 function mgrHtml() {
   if (preview()) return NEED_XL;
   const items = S.view.items, g = {};
-  items.forEach(i => { const o = g[i.manager] = g[i.manager] || {name: i.manager, pend: 0, late: 0, today: 0, pharmas: new Set(), first: null, done: 0};
+  items.forEach(i => { const o = g[i.manager] = g[i.manager] || {name: i.manager, pend: 0, late: 0, today: 0, pharmas: new Set(), hosps: new Set(), left: new Set(), first: null, done: 0};
+    o.hosps.add(i.hospital); if (!i.done) o.left.add(i.hospital);
     if (i.done) o.done++; else { o.pend++; o.pharmas.add(i.pharma); if (isLate(i)) o.late++; if (isToday(i)) o.today++; if (!o.first || i.date < o.first) o.first = i.date; } });
   let list = Object.values(g).sort((a, b) => b.late - a.late || b.pend - a.pend || a.name.localeCompare(b.name, "ko"));
   const hidden = list.filter(o => !o.pend).length;
@@ -365,7 +366,7 @@ function mgrHtml() {
   if (!list.length) return html + `<div class="empty">미처리 담당자가 없습니다 ✔</div>`;
   return html + `<div class="mgrs">` + list.map(o => `<div class="mcard ${o.pend ? "" : "zero"} ${F && F.manager === o.name ? "sel" : ""}" data-mgr="${esc(o.name)}">
     <h3>${esc(o.name)}</h3>
-    <div class="big">${o.pend ? o.pend : "✔"}<small> ${o.pend ? "건 미처리" : "모두 완료"}</small></div>
+    <div class="big">${o.left.size}/${o.hosps.size}<small>개 병원, </small>${o.pend ? o.pend : "✔"}<small>${o.pend ? "건 미처리" : " 모두 완료"}</small></div>
     <div class="row">제약사 ${o.pharmas.size}곳${o.late ? ` · <b class="late">기한 지남 ${o.late}</b>` : ""}${o.today ? ` · <b class="today">오늘 ${o.today}</b>` : ""}</div>
     <div class="row">${o.first ? `가장 빠른 마감 ${dlabel(o.first)}` : ""}${o.done ? ` · 완료 ${o.done}` : ""}</div></div>`).join("") + `</div>`;
 }
@@ -586,15 +587,12 @@ document.addEventListener("click", e => {
   else if (t.dataset.scope) { F.scope = t.dataset.scope; render(); }
   else if (t.dataset.clr) { F[t.dataset.clr] = null; render(); }
   else if (t.dataset.close) { F = null; render(); }
-  else if (t.dataset.mgr) {      // 담당자 카드 한 번 클릭 → 담당자 > 제약사 > 병원으로 열고, 이후 자유롭게 변경
-    order = "mgr"; try { localStorage.setItem("order", order); } catch (x) {}
-    openPanel({manager: t.dataset.mgr});
-  }
+  else if (t.dataset.mgr) { openPanel({manager: t.dataset.mgr}); }      // 표기 순서는 고른 대로(기본 병원 > 제약사)
 });
 document.addEventListener("change", e => {
   const id = e.target.id;
   if (id === "mgrSel") { mgr = e.target.value; render(); }
-  else if (id === "orderSel") { order = e.target.value; try { localStorage.setItem("order", order); } catch (x) {} render(); }
+  else if (id === "orderSel") { order = e.target.value; try { localStorage.setItem("order2", order); } catch (x) {} render(); }
   else if (id === "showDone") { showDoneMgrs = e.target.checked; render(); }
 });
 document.addEventListener("click", async e => {
