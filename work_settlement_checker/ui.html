@@ -203,6 +203,9 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx .tscroll{overflow-x:auto;max-width:100%;padding-bottom:4px}
 .rx .tscroll>table{min-width:max-content}
 .body.rxside{grid-template-columns:minmax(0,1fr) 330px}
+.hsort{display:flex;gap:6px;margin:0 0 8px}
+.hsort button{flex:1;padding:5px 6px;font-size:12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+.hsort button.on{border-color:var(--brand);background:var(--brand-soft);font-weight:700}
 .hist{flex:1;min-height:0;overflow:auto;padding:0 4px 16px 0}
 .hist .hint{color:var(--sub);font-size:12px;margin:0 0 8px}
 .hrow{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 12px;margin-bottom:6px;cursor:pointer}
@@ -746,7 +749,8 @@ function rxTableHtml() {
         ${RX.candidates.length ? `<optgroup label="전월수량이 맞는 곳">${RX.candidates.map(c => opt(c.biz, `${c.name} (${c.hits}/${c.total})`)).join("")}</optgroup>` : ""}
         <optgroup label="전체">${RX.hospitals.filter(x => !cand.has(x.biz)).map(x => opt(x.biz, x.name)).join("")}</optgroup></select>${how}
       ${t.hospital_image ? `<span class="sub">화면의 거래처명</span><img class="snip" alt="" src="${t.hospital_image}">` : ""}
-      <span style="width:12px"></span><b>처방월</b><input type="month" id="rxMonth" value="${esc(RX.month)}"><span class="sub">${esc(RX.month_from)}</span></div></div>`;
+      <span style="width:12px"></span><b>처방월</b><input type="month" id="rxMonth" value="${esc(RX.month)}"><span class="sub">${esc(RX.month_from)}</span></div>
+      <div class="row" style="margin-top:8px"><b>직접 검색</b><input type="text" id="rxHospSearch" list="rxHospList" size="28" autocomplete="off" placeholder="병원명을 입력하거나 목록에서 고르세요" value="${esc(h.name || "")}" title="누르면 병원명이 선택됩니다. 지우고 새로 타이핑한 뒤 Enter"><datalist id="rxHospList">${RX.hospitals.map(x => `<option value="${esc(x.name)}"></option>`).join("")}</datalist><span class="sub">${h.biz ? "병원명을 눌러 다른 병원으로 바꿀 수 있습니다" : "자동으로 못 찾았으면 여기에 병원명을 입력하세요"}</span></div></div>`;
   }
   const state = t.verified ? `<span style="color:var(--ok)">읽기 검증 통과 ✔ (합계 일치, 빠진 칸 없음)</span>` : `<span class="up">확인 필요</span>`;
   out += `<div class="card ${t.verified ? "" : "check"}"><h3>읽은 표 ${t.count}줄 <small>${state}</small></h3>
@@ -790,13 +794,32 @@ function rxReportHtml(st = RX) {
   if (r.notes.length) out += `<div class="card">${rxFold("notes", `참고: 최근 처방전 비고 ${r.notes.length}`, `<ul>${r.notes.map(([m, mk, n]) => `<li>${esc(m)} ${esc(mk)}: ${esc(n)}</li>`).join("")}</ul>`)}</div>`;
   return out;
 }
+let RXSORT = {key: "", dir: 1};                           // 기록 정렬: 한 번 누르면 오름차순, 다시 누르면 내림차순
+const RXSORTS = [["hospital", "병원이름"], ["manager", "담당자"], ["saved_at", "저장일"]];
+function rxSorted() {
+  const {key, dir} = RXSORT;
+  if (!key) return RXHIST;
+  return [...RXHIST].sort((a, b) => {
+    const x = a[key] || "", y = b[key] || "";
+    if (key !== "saved_at" && !x !== !y) return x ? -1 : 1;     // 담당자 없음은 항상 맨 아래
+    return dir * (key === "saved_at" ? x.localeCompare(y) : x.localeCompare(y, "ko")) || a.hospital.localeCompare(b.hospital, "ko");
+  });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-histsort]");
+  if (!b) return;
+  const k = b.dataset.histsort;
+  RXSORT = RXSORT.key === k ? {key: k, dir: -RXSORT.dir} : {key: k, dir: 1};
+  render();
+});
 function rxHistoryHtml() {
-  const rows = RXHIST.map(h => `<div class="hwrap"><button class="hrow ${RXVIEW && RXVIEW.id === h.id ? "on" : ""}" data-hist="${esc(h.id)}" title="누르면 저장해 둔 결과를 그대로 봅니다">
+  const sortBar = `<div class="hsort">${RXSORTS.map(([k, t]) => `<button data-histsort="${k}" class="${RXSORT.key === k ? "on" : ""}" title="누르면 오름차순, 다시 누르면 내림차순">${t}${RXSORT.key === k ? (RXSORT.dir > 0 ? " ▲" : " ▼") : ""}</button>`).join("")}</div>`;
+  const rows = rxSorted().map(h => `<div class="hwrap"><button class="hrow ${RXVIEW && RXVIEW.id === h.id ? "on" : ""}" data-hist="${esc(h.id)}" title="누르면 저장해 둔 결과를 그대로 봅니다">
       <b>${esc(h.hospital)}</b> <span class="sub">${+h.month.slice(5)}월 처방</span>
       <div class="l2"><span>${won(h.total)}</span>${h.base ? `<span>${delta(h.base_total, h.total)}</span>` : ""}</div>
       <div class="l2"><span>${esc(h.saved_at)} 저장</span>${h.manager ? `<span>${esc(h.manager)}</span>` : ""}${h.verified ? "" : `<span class="warn">확인 필요</span>`}</div></button><button class="hdel" data-histdel="${esc(h.id)}" title="이 기록 지우기">삭제</button></div>`).join("");
   return `<div class="dh"><h2>기록 <small style="color:var(--sub);font-weight:600">${RXHIST.length}건</small></h2>${RXHIST.length ? `<button class="histcopy" data-histcopy="1" title="기록 전체를 담당자별 4열 그림(jpg)으로 복사" aria-label="기록 전체 복사">${COPY_ICON}</button>` : ""}</div>
-    <div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>
+    ${RXHIST.length ? sortBar : ""}<div class="hist"><p class="hint">비교가 끝나면 자동으로 남습니다. 누르면 그때 결과를 그대로 봅니다.</p>${rows || `<div class="empty">아직 기록이 없습니다.</div>`}</div>
     <div class="hfoot"><div>저장 위치</div><div class="path">${esc(RXDIR)}</div><a href="#" data-histdir="1">📁 폴더 열기</a></div>`;
 }
 /* 기록 전체 → 담당자별 4열 그림 한 장(jpg)을 만들어 클립보드에 복사 */
@@ -900,8 +923,20 @@ document.addEventListener("click", e => {
   else if (b.dataset.rxremove) rxAct("rx_remove", +b.dataset.rxremove);
   else { const key = b.dataset.rxfix, [seq, field] = key.split(":"); rxAct("rx_fix", +seq, field, $(`[data-fix="${key}"]`).value); }
 });
+function rxPickByName(input) {                            // 입력한 병원명 → 병원 고르기 (정확히 같거나, 포함하는 곳이 하나뿐일 때)
+  const q = input.value.trim().replace(/\s+/g, "");
+  if (!q) return;
+  const key = x => x.name.replace(/\s+/g, "");
+  let hit = RX.hospitals.filter(x => key(x) === q);
+  if (!hit.length) hit = RX.hospitals.filter(x => key(x).includes(q));
+  if (hit.length === 1) { rxAct("rx_choose", hit[0].biz); return; }
+  toast(hit.length ? `'${input.value.trim()}' 에 맞는 병원이 ${hit.length}곳입니다. 목록에서 골라 주세요` : `'${input.value.trim()}' 병원을 찾지 못했습니다`, 5000);
+}
+document.addEventListener("focusin", e => { if (e.target.id === "rxHospSearch") e.target.select(); });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rxHospSearch") { e.preventDefault(); rxPickByName(e.target); } });
 document.addEventListener("change", e => {
-  if (e.target.id === "rxHospital") rxAct("rx_choose", e.target.value);
+  if (e.target.id === "rxHospSearch") rxPickByName(e.target);
+  else if (e.target.id === "rxHospital") rxAct("rx_choose", e.target.value);
   else if (e.target.id === "rxMonth") rxAct("rx_month", e.target.value);
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.fix) { const [seq, field] = e.target.dataset.fix.split(":"); rxAct("rx_fix", +seq, field, e.target.value); } });
