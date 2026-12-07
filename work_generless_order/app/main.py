@@ -75,12 +75,13 @@ class OrderTab(ttk.Frame):
             is_editable=self._is_editable, left_aligned={"raw", "remark"},
             initial_value=self._editor_value,
         )
-        self.tree.bind("<Button-1>", self.editor.handle_click)
+        self.tree.bind("<Button-1>", self._on_tree_click)
         self.tree.bind("<Delete>", lambda e: self._delete_selected())
 
         hint = ttk.Label(
             grid_card,
-            text="빈 줄의 품목 칸에 입력 후 Enter로 추가 · 셀 클릭으로 수정 · Delete로 행 삭제 · "
+            text="빈 줄의 품목 칸에 입력 후 Enter로 추가 · 행 선택 후 셀 클릭으로 수정 · "
+                 "제품명 칸 클릭으로 다른 품목 검색·변경 · 행 선택 후 Delete로 삭제 · "
                  "헤더 경계선 드래그로 칸 너비 조절",
             style="CardSecondary.TLabel",
         )
@@ -144,6 +145,34 @@ class OrderTab(ttk.Frame):
         new_idx = len(self.session.lines) - 1
         self.tree.selection_set(str(new_idx))
         self.editor.begin(str(new_idx), "qty")
+
+    def _on_tree_click(self, event):
+        """처음 누른 행은 선택만 하고(Delete로 바로 삭제 가능), 선택된 행의 셀을 다시 누르면 편집.
+        제품명 칸은 품목 선택창(검색 가능)을 열어 다른 품목으로 바꾼다."""
+        if self.tree.identify("region", event.x, event.y) != "cell":
+            return None
+        row_iid = self.tree.identify_row(event.y)
+        if not row_iid:
+            return None
+        self.editor.commit_active()
+        if row_iid == self.NEW_ROW_IID:
+            return self.editor.handle_click(event)
+        col_name = self.editor.column_at(event.x)
+        if col_name == "req":
+            self.tree.selection_set(row_iid)
+            self.tree.focus(row_iid)
+            self.tree.after(1, lambda: self._change_item(int(row_iid)))
+            return "break"
+        if row_iid not in self.tree.selection():
+            self.tree.focus_set()
+            return None  # 기본 동작: 행 선택만
+        return self.editor.handle_click(event)
+
+    def _change_item(self, idx: int):
+        """이미 고른 품목을 검색해서 다른 품목으로 바꾼다(병원 원문은 유지)."""
+        if idx >= len(self.session.lines):
+            return
+        self._rematch_line(idx, self.session.lines[idx].origin_text)
 
     def _rematch_line(self, idx: int, new_raw_text: str):
         resolved = self._resolve_item_for_text(new_raw_text)
