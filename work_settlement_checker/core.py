@@ -88,7 +88,7 @@ def month_calendar(year, month, items, sheet, first_day, last_day, today, manage
     """달력 한 장 {weekend: 토·일 칸을 두는가, cells: [칸 또는 None(이번 달이 아닌 칸)]} — 왼쪽 위부터 순서대로.
 
     마지막 마감이 든 주까지만 만든다. 주말에 마감이 있을 때만 토·일 칸이 있다.
-    칸: 완료/전체 수, 담당자별 미처리(많은 순), 제약사 줄(미처리 먼저 → 마감 시각 → 이름), 엑셀이 없을 때의 마감표 이름."""
+    칸: 완료/전체 수, 담당자별 미처리(많은 순), 제약사 줄(이름순, 마감 시각·미처리 수는 표시만), 엑셀이 없을 때의 마감표 이름."""
     offset = (dt.date(year, month, 1).weekday() + 1) % 7                 # 1일의 요일 (일요일=0)
     length = calendar.monthrange(year, month)[1]
     weekend = any(dt.date(year, month, i["day"]).weekday() >= 5 for i in items)
@@ -117,7 +117,6 @@ def month_calendar(year, month, items, sheet, first_day, last_day, today, manage
             day=day, date=date, dow=dow, today=date == today, late=late, start=day == first_day, end=day == last_day,
             total=len(here), done=len(here) - len(left), pending=len(left),
             managers=sorted(by_manager.items(), key=lambda kv: -kv[1]),
-            pharmas=sorted(by_pharma.values(), key=lambda p: (not p["left"], 99 if p["hour"] is None else p["hour"],
-                                                              _korean_order(_short(p["name"])))),
+            pharmas=sorted(by_pharma.values(), key=lambda p: _korean_order(_short(p["name"]))),
             sheet=[dict(name=e["name"], hour=e["hour"]) for e in sheet if e["date"] == date]))
     return dict(weekend=weekend, cells=cells)

@@ -144,7 +144,7 @@ class CoreTest(unittest.TestCase):
         self.assertEqual((day[10]["total"], day[10]["done"], day[10]["pending"]), (3, 0, 3))
         self.assertEqual(day[10]["managers"], [("태사랑", 2), ("건스", 1)])
         self.assertEqual([(p["short"], p["hour"], p["left"]) for p in day[10]["pharmas"]],
-                         [("이든파마", 9, 1), ("삼익제약", 11, 1), ("대한뉴팜", None, 1)])
+                         [("대한뉴팜", None, 1), ("삼익제약", 11, 1), ("이든파마", 9, 1)])   # 이름순
         self.assertEqual((day[12]["pending"], day[12]["done"], day[12]["pharmas"][0]["left"]), (0, 1, 0))
         only = {c["day"]: c for c in v["calendar"]["건스"]["cells"]}
         self.assertEqual((only[10]["total"], only[2]["total"]), (1, 0))
