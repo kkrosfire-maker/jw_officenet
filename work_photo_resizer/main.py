@@ -123,6 +123,15 @@ class ImageCanvas(tk.Canvas):
     def get_points(self):
         return self._pts
 
+    def points_to_view_corners(self):
+        """네 꼭짓점을 캔버스 화면의 네 모서리 끝으로 보낸다 (사진 밖 포함). 성공 여부 반환."""
+        if self._cv_img is None or self._view.scale <= 0:
+            return False
+        cw, ch = self.winfo_width(), self.winfo_height()
+        self.set_points([self._view.to_image(x, y)
+                         for x, y in ((0, 0), (cw - 1, 0), (cw - 1, ch - 1), (0, ch - 1))])
+        return True
+
     def set_grid(self, on: bool):
         self._grid_on = bool(on)
         self._redraw()
@@ -448,6 +457,7 @@ class App(TkinterDnD.Tk):
         tk.Button(tb, text="파일 열기",  command=self._open_file,   **B).pack(side="left", padx=4)
         tk.Button(tb, text="폴더 열기",  command=self._open_folder, **B).pack(side="left", padx=4)
         _sep(tb)
+        tk.Button(tb, text="전체 영역", command=self._corners_to_edges, **B).pack(side="left", padx=4)
         tk.Button(tb, text="학습적용",  command=self._redetect,    **B).pack(side="left", padx=4)
         tk.Button(tb, text="학습하기",   command=self._learn,       **B).pack(side="left", padx=4)
         self._learn_lbl = tk.Label(tb, text="", bg="#2e2e2e", fg="#aaa", font=("Segoe UI", 9),
@@ -507,7 +517,7 @@ class App(TkinterDnD.Tk):
 
         self._orig_cv = ImageCanvas(
             pv,
-            "원본  |  클릭·드래그: 가장 가까운 꼭짓점 이동",
+            "원본  |  클릭·드래그: 가장 가까운 꼭짓점 이동   /   우클릭 드래그: 사진 밖으로 이동",
             on_change=self._on_pts_change,
             pannable=False,
             on_edit_start=self._history.push,
@@ -635,6 +645,16 @@ class App(TkinterDnD.Tk):
             self._st.config(text="자동 감지 실패 — 꼭짓점을 드래그해 영역을 맞춰주세요.")
         else:
             self._st.config(text="자동 감지 완료. 꼭짓점 드래그로 미세 조정하세요.")
+
+    def _corners_to_edges(self):
+        """네 꼭짓점을 화면(캔버스)의 네 모서리 끝으로 보낸다 — 사진 밖 검은 영역 포함."""
+        if self._cv_orig is None:
+            return
+        if len(self._orig_cv.get_points()) == 4:
+            self._history.push([list(p) for p in self._orig_cv.get_points()])
+        if self._orig_cv.points_to_view_corners():
+            self._apply()
+            self._st.config(text="꼭짓점을 화면 모서리 끝으로 옮겼습니다. (되돌리기로 복구 가능)")
 
     # ── 변환 ─────────────────────────────────────────────────────────────
 
