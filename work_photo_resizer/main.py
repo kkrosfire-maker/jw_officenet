@@ -10,7 +10,9 @@ from tkinterdnd2 import TkinterDnD, DND_FILES
 import cv2
 import numpy as np
 from PIL import Image, ImageTk
+import tempfile
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from converter import process_image
@@ -23,7 +25,7 @@ from view_transform import ViewTransform, layout_zoomable, pan_for_anchor
 from photo_edits import PhotoEdits
 from corner_resolver import resolve_corners, render_resolved, SAVED, LEARNED, FALLBACK
 import send_to_labeler
-from workbench import IMAGE_EXT, IMAGE_FILETYPES, images_in_folder
+from workbench import IMAGE_EXT, IMAGE_FILETYPES, images_in_folder, read_clipboard
 
 SUPPORTED_EXT      = IMAGE_EXT
 SAVE_FOLDER        = "변환파일"
@@ -439,6 +441,8 @@ class App(TkinterDnD.Tk):
         self.bind("<Delete>", self._on_key_delete)
         self.bind_all("<Control-c>", self._on_key_copy)
         self.bind_all("<Control-C>", self._on_key_copy)
+        self.bind_all("<Control-v>", self._on_key_paste)
+        self.bind_all("<Control-V>", self._on_key_paste)
         self._history.bind_keys(self, ignore_types=(tk.Entry, tk.Text),
                                 status_fn=self._history_status)
         self.after(120, self._show_hint)
@@ -566,6 +570,37 @@ class App(TkinterDnD.Tk):
             return
         self._copy_to_clipboard()
         return "break"
+
+    def _on_key_paste(self, event):
+        w = event.widget
+        if isinstance(w, (tk.Entry, tk.Text)) or w.winfo_class() in ("Entry", "Text", "TEntry"):
+            return
+        self._paste_from_clipboard()
+        return "break"
+
+    def _paste_from_clipboard(self):
+        """Ctrl+V — 클립보드의 파일(탐색기 복사)이나 이미지(캡처)를 파일 목록에 추가."""
+        try:
+            clip = read_clipboard()
+        except Exception as e:
+            _log_error("paste", e)
+            self._st.config(text=f"클립보드를 읽을 수 없습니다: {e}")
+            return
+        if clip.kind == "files":
+            self._files.add_files(clip.files)
+        elif clip.kind == "no_images":
+            self._st.config(text="클립보드의 파일 중 지원하는 이미지가 없습니다.")
+        elif clip.kind == "empty":
+            self._st.config(text="클립보드에 이미지가 없습니다.")
+        else:
+            # 캡처 이미지는 파일이 없으므로 임시 폴더에 저장한 뒤 목록에 넣는다
+            folder = Path(tempfile.gettempdir()) / "photo_converter_paste"
+            folder.mkdir(parents=True, exist_ok=True)
+            p = unique_path(folder, "붙여넣기_" + datetime.now().strftime("%y%m%d_%H%M%S"), ".png")
+            if write_image(str(p), clip.image):
+                self._files.add_files([str(p)])
+            else:
+                self._st.config(text="클립보드 이미지를 저장하지 못했습니다.")
 
     # ── DnD ─────────────────────────────────────────────────────────────
 
