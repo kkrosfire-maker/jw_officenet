@@ -29,6 +29,9 @@ class NotesPanel:
 
         self.panel = tk.Frame(parent, bg=BG, width=width)
         self.panel.pack_propagate(False)
+        self.mgr = tk.Label(self.panel, text="", bg=BG, fg="#7fc4ff", font=("Malgun Gothic", 10, "bold"),
+                            anchor="w", padx=6, pady=3)
+        self.mgr.pack(fill="x")
         self.hdr = tk.Label(self.panel, text="특이사항", bg=BG, fg="#e6e6e6", font=("Segoe UI", 9, "bold"),
                             anchor="w", padx=6, pady=4)
         self.hdr.pack(fill="x")
@@ -62,10 +65,11 @@ class NotesPanel:
 
     # ── 내용 ────────────────────────────────────────────────────────────
 
-    def set_data(self, hospital, entries, current_pharma=""):
-        """entries: [{pharma, note, tag}]. 입력 중인 칸이 있으면 덮어쓰지 않는다."""
+    def set_data(self, hospital, entries, current_pharma="", manager=""):
+        """entries: [{pharma, note, tag}]. 입력 중인 칸이 있으면 덮어쓰지 않는다. manager: 맨 위에 보일 담당자."""
         if self.has_focus():
             return
+        self.mgr.config(text=f"담당자: {manager}" if manager else ("담당자: 미확인" if hospital else ""))
         self.commit_pending()
         keep = self.canvas.yview()[0] if hospital == self._hospital else None    # 같은 병원을 다시 그릴 땐 보던 위치 유지
         self._hospital = hospital

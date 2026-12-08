@@ -317,7 +317,8 @@ class App(TkinterDnD.Tk):
         entries += [{"pharma": p, "note": self._memos.data.get(k, ""), "tag": ""}
                     for k, (host, p) in self._saved_new.items()
                     if host == h and norm(p) not in have and k not in self._settings.hidden]
-        self._notes.set_data(h, entries, self._pharma_var.get())
+        self._notes.set_data(h, entries, self._pharma_var.get(),
+                             manager=(self._master.manager_of(h) or "") if known else "")
         self._sync_pending()
         self._refresh_notes_status()
         if known:

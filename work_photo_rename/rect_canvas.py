@@ -227,7 +227,19 @@ class RectCanvas(tk.Canvas):
             shortcuts.bind(f"<KeyPress-{key}>", lambda e: setattr(self, "_ctrl_held", True), in_inputs=True)
             shortcuts.bind(f"<KeyRelease-{key}>", lambda e: setattr(self, "_ctrl_held", False), in_inputs=True)
 
+        def release_modifiers(event):
+            # 창이 포커스를 잃으면(Alt+Tab 등) 키를 뗀 신호를 못 받아 Alt/Ctrl 이 눌린 채로 남는다 → 방향키가 회전이 됨
+            if event.widget is top:
+                self._alt_held = False
+                self._ctrl_held = False
+
+        top = self.winfo_toplevel()
+        top.bind("<FocusOut>", release_modifiers, add="+")
+        top.bind("<FocusIn>", release_modifiers, add="+")
+
         def on_arrow(event):
+            if not event.state & 0x4:           # Ctrl 은 이벤트 상태로 바로 확인 (누른 채 남은 기억 보정)
+                self._ctrl_held = False
             if self._selected_idx is None:
                 return None
             key = event.keysym
