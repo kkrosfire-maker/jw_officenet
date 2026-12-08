@@ -21,6 +21,25 @@ XLSX = os.environ.get("JW_XLSX") or _cfg_xlsx() or os.path.join(DESKTOP, "정원
 SHEET = "고객마스터"
 FIRST_ROW = 5
 LETTERS = "DEFGHIJK"
+# 이 파일의 열 문자(A~AB)는 '개인/법인' 열이 없는 옛 구성 기준. 새 구성(C열=개인/법인)이면 C 이후를 한 칸 밀어 씀.
+CT_HEAD = "개인/법인"      # 열 키는 "CT"
+
+def _col(col, has_ct):
+    """옛 구성 열 문자 -> 실제 열 문자"""
+    if col == "CT": return "C"
+    if not has_ct: return col
+    n = 0
+    for ch in col: n = n * 26 + ord(ch) - 64
+    if n >= 3: n += 1
+    out = ""
+    while n: n, m = divmod(n - 1, 26); out = chr(65 + m) + out
+    return out
+
+def _has_ct(ws):           # openpyxl 시트
+    head = next(ws.iter_rows(min_row=FIRST_ROW - 1, max_row=FIRST_ROW - 1, max_col=3, values_only=True))
+    return head[2] == CT_HEAD
+
+def _has_ct_com(ws): return ws.Range(f"C{FIRST_ROW - 1}").Value == CT_HEAD
 
 def _seq(start_block):
     """D01~D10, E01~E10 … K01~K10, 다음 블록 D11~D20 … 형태로 끝없이 생성"""
@@ -54,7 +73,9 @@ def read_master():
     import openpyxl
     wb = openpyxl.load_workbook(XLSX, read_only=True, data_only=False)
     ws = wb[SHEET]; rooms = []; active = []; nums = {"S": 0, "N": 0}; last = FIRST_ROW - 1
-    for i, row in enumerate(ws.iter_rows(min_row=FIRST_ROW, max_col=12, values_only=True), start=FIRST_ROW):
+    ct = _has_ct(ws)
+    for i, row in enumerate(ws.iter_rows(min_row=FIRST_ROW, max_col=13 if ct else 12, values_only=True), start=FIRST_ROW):
+        if ct: row = row[:2] + row[3:]
         a, b, c = row[0], row[1], row[2]; status = row[11]
         if a:
             last = i
@@ -87,9 +108,14 @@ def read_rows():
     from openpyxl.utils import get_column_letter as L
     wb = openpyxl.load_workbook(XLSX, read_only=True, data_only=False)
     ws = wb[SHEET]; out = []
-    for i, row in enumerate(ws.iter_rows(min_row=FIRST_ROW, max_col=28, values_only=True), start=FIRST_ROW):
+    ct = _has_ct(ws)
+    for i, row in enumerate(ws.iter_rows(min_row=FIRST_ROW, max_col=29 if ct else 28, values_only=True), start=FIRST_ROW):
         if not row[0]: continue
-        d = {L(k+1): v for k, v in enumerate(row)}; d["row"] = i; out.append(d)
+        kind2 = row[2] if ct else None
+        if ct: row = row[:2] + row[3:]
+        d = {L(k+1): v for k, v in enumerate(row)}; d["row"] = i
+        if ct: d["CT"] = kind2
+        out.append(d)
     wb.close()
     return out
 
@@ -99,7 +125,7 @@ def build_vals(c, kind, room):
     if re.fullmatch(r"\d{6}-\d{7}", bn): jumin = bn          # 주민번호 형태는 J열
     else: biz = bn
     if c.get("corp") and c.get("corpNo"): jumin = c["corpNo"]
-    v = {"C": room, "D": c.get("company") or c.get("rep") or "", "E": c.get("rep") or "", "F": c.get("rep") or "",
+    v = {"CT": "법인" if c.get("corp") else "개인", "C": room, "D": c.get("company") or c.get("rep") or "", "E": c.get("rep") or "", "F": c.get("rep") or "",
          "G": c.get("phone") or "", "H": c.get("email") or "", "I": biz, "J": jumin,
          "M": c.get("start") or "", "N": c.get("end") or ""}
     if kind == "비상주":
@@ -108,7 +134,7 @@ def build_vals(c, kind, room):
         v.update({"P": "매월", "Q": c.get("deposit") or "", "S": c.get("disc") or ""})
     return v
 
-LABEL = {"C": "호실", "D": "업체명", "E": "대표자", "G": "연락처", "H": "이메일", "I": "사업자번호", "J": "법인/주민번호",
+LABEL = {"CT": CT_HEAD, "C": "호실", "D": "업체명", "E": "대표자", "G": "연락처", "H": "이메일", "I": "사업자번호", "J": "법인/주민번호",
          "M": "계약 시작일", "N": "계약 종료일", "P": "결제방식", "V": "선납 총액(VAT포함)", "Q": "보증금", "S": "월 이용료(공급가)"}
 
 def _norm(col, v):
@@ -144,14 +170,17 @@ def check(c):
     for col, nv in new.items():
         if col == "F" or col not in LABEL: continue
         if nv in ("", None): continue                      # 화면에서 비워둔 값은 비교 안 함
+        if col == "CT" and col not in ex: continue          # 옛 구성 엑셀에는 해당 열이 없음
         a, b = _norm(col, ex.get(col)), _norm(col, nv)
         if a != b: diffs.append({"col": col, "label": LABEL[col], "old": a or "(비어 있음)", "new": str(nv)})
     return {"status": "changed" if diffs else "dup", "num": ex["A"], "row": ex["row"], "room": ex.get("C"), "diffs": diffs, "name": ex.get("D") or ex.get("E") or ""}
 
 def _write(ws, row, vals):
+    ct = _has_ct_com(ws)
     for col, v in vals.items():
         if v in ("", None): continue
-        cell = ws.Range(f"{col}{row}")
+        if col == "CT" and not ct: continue
+        cell = ws.Range(f"{_col(col, ct)}{row}")
         if col in ("M", "N"): cell.NumberFormat = "yyyy-mm-dd"; v = (datetime.strptime(v, "%Y-%m-%d") - datetime(1899, 12, 30)).days
         if col in ("G", "I", "J"): cell.NumberFormat = "@"
         cell.Value2 = v
@@ -202,8 +231,9 @@ def remove(c):
     xl, wb, opened = _excel_wb()
     try:
         ws = wb.Worksheets(SHEET); row = ex["row"]
+        ct = _has_ct_com(ws)
         if str(ws.Range(f"A{row}").Value).strip() != str(ex["A"]).strip(): raise RuntimeError("엑셀이 바뀌어서 행을 다시 확인해야 해요. 다시 시도해 주세요.")
-        for col in range(1, 29):                       # A~AB
+        for col in range(1, 30 if ct else 29):         # A~AB (새 구성은 A~AC)
             cell = ws.Cells(row, col)
             if not cell.HasFormula: cell.ClearContents()
         wb.Save()
@@ -218,12 +248,13 @@ def fix_legacy_dupes():   # (퇴실·취소 행은 건너뜀)
     try:
         ws = wb.Worksheets(SHEET); seen = {}
         r = FIRST_ROW
+        ct = _has_ct_com(ws); room_col, state_col = _col("C", ct), _col("L", ct)
         while ws.Range(f"A{r}").Value:
-            v = ws.Range(f"C{r}").Value
-            if v and ws.Range(f"L{r}").Value not in ("퇴실", "취소"):
+            v = ws.Range(f"{room_col}{r}").Value
+            if v and ws.Range(f"{state_col}{r}").Value not in ("퇴실", "취소"):
                 v = str(v).strip(); b = base(v); seen[b] = seen.get(b, 0) + 1
                 want = b if seen[b] == 1 else f"{b}({seen[b]})"
-                if v != want: ws.Range(f"C{r}").Value = want; out.append((r, v, want))
+                if v != want: ws.Range(f"{room_col}{r}").Value = want; out.append((r, v, want))
             r += 1
         wb.Save()
     finally:
