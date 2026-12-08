@@ -9,10 +9,10 @@ const ZONE = {
 };
 
 const BASE_RENT = {
-  A02:430000, A03:430000, A04:430000, A05:430000, A06:430000, A07:430000, A10:430000,
+  A02:430000, A03:430000, A04:800000, A06:430000, A07:430000, A10:430000,
   A08:500000, A09:500000,
-  A11:330000, A12:330000, A13:330000,
-  A14:380000, A15:380000, A16:380000, A17:380000,
+  A11:600000, A13:330000,
+  A14:380000, A15:380000, A16:800000,
   B01:380000, B02:380000,
   B03:330000, B04:330000, B05:330000, B06:330000, B07:330000,
   B08:550000, B09:500000,
@@ -26,18 +26,43 @@ const BASE_RENT = {
 const VIRTUAL_RENT_INDIVIDUAL = 15000;
 const VIRTUAL_RENT_CORP       = 20000;
 
+// 2인실 이상만 적는다 — 평면도에서 호실 번호 옆에 (n)으로 표시
+const ROOM_CAPACITY = { A04:2, A11:2, A16:3, B08:2, B09:2 };
+
+// 에어컨 컨트롤러별 담당 방 — 합치기 전 원래 방 번호 기준(스티커 표기 그대로). A18은 해당 없음
+const AC_LINES = {
+  1: ['A01','A02','A03','A04','A05','A06','A07','A11','A12','A17','B01','B02'],
+  2: ['A08','A09','A10','A13','A14','A15','A16','C01','C02','C15','C16','C17','C18'],
+  3: ['B03','B04','B05','B06','B07','B08','B09','B10','B11','B12','B13','B14','C08','C09'],
+  4: ['C03','C04','C05','C06','C07','C10','C11','C12','C13','C14'],
+};
+
+// 합친 방이 차지하는 원래 방 번호(위 → 아래 순서)
+const MERGED_ROOMS = { A04:['A04','A05'], A11:['A11','A12'], A16:['A17','A16'] };
+
+// 카드를 덮을 에어컨 구간. 합친 방의 위아래 라인이 다르면 둘로 나눈다.
+function acCovers(roomId) {
+  const lines = (MERGED_ROOMS[roomId] || [roomId]).map(r =>
+    Number(Object.keys(AC_LINES).find(n => AC_LINES[n].includes(r)) || 0));
+  const parts = lines.every(n => n === lines[0]) ? [lines[0]] : lines;
+  return parts
+    .map((line, i) => ({ line, top: i * 100 / parts.length, height: 100 / parts.length }))
+    .filter(p => p.line);
+}
+
+// 'SPAN' = 바로 위 호실이 이 칸까지 차지함(두 칸을 합친 방)
 const LAYOUT = [
   [null,null,null,null,null,null,null,null,null,null,'GAP',null,'GAP','A01'],
   [null,null,null,null,null,null,null,null,null,null,'GAP',null,'GAP','A02'],
   ['B08','B07','B06','B05','B04','B03',null,null,'B01','A18','GAP','A11','GAP','A03'],
-  [null,null,null,null,null,null,null,null,'B02','A17','GAP','A12','GAP','A04'],
-  ['B09','B10','B11','B12','B13','B14',null,null,'C01','A16','GAP','A13','GAP','A05'],
+  [null,null,null,null,null,null,null,null,'B02','A16','GAP','SPAN','GAP','A04'],
+  ['B09','B10','B11','B12','B13','B14',null,null,'C01','SPAN','GAP','A13','GAP','SPAN'],
   ['C09','C08','C07','C06','C05','C04','C03',null,'C02','A15','GAP','A14','GAP','A06'],
   [null,null,null,null,null,null,null,null,null,null,'GAP',null,'GAP','A07'],
   ['C10','C11','C12','C13','C14','C15','C16','C17','C18','A10','GAP','A09','GAP','A08'],
 ];
 
-const ALL_ROOMS = [...new Set([].concat.apply([], LAYOUT).filter(c => c && c !== 'U' && c !== 'CORR' && c !== 'GAP'))];
+const ALL_ROOMS = [...new Set([].concat.apply([], LAYOUT).filter(c => c && c !== 'U' && c !== 'CORR' && c !== 'GAP' && c !== 'SPAN'))];
 
 function fmtWon(n) {
   if (!n) return '';

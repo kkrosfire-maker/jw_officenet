@@ -661,22 +661,32 @@ async function deleteVirtualCustomer() {
   } catch(e) { toast('삭제 실패.'); }
 }
 
+// ── 에어컨 라인 표시 ────────────────────────────────
+// 클래스를 grid에 붙이므로 renderFloor()로 다시 그려도 체크 상태가 유지된다
+function toggleAc(line, on) {
+  document.getElementById('floor-grid').classList.toggle('show-ac' + line, on);
+}
+// 새로고침 때 브라우저가 체크만 복원해 화면과 어긋나지 않게 초기화
+document.querySelectorAll('.ac-toggles input').forEach(c => { c.checked = false; });
+
 // ── 평면도 렌더 ─────────────────────────────────────
 function renderFloor() {
   const data = getAllData();
   const grid = document.getElementById('floor-grid');
   grid.innerHTML = '';
 
-  LAYOUT.forEach(row => {
+  LAYOUT.forEach((row, y) => {
     const rowEl = document.createElement('div');
     rowEl.className = 'floor-row';
 
-    row.forEach(cell => {
+    row.forEach((cell, x) => {
       const el = document.createElement('div');
       el.className = 'cell';
+      if (LAYOUT[y + 1]?.[x] === 'SPAN') el.classList.add('cell-tall');
 
-      if (!cell) {
+      if (!cell || cell === 'SPAN') {
         el.classList.add('cell-empty');
+        if (cell === 'SPAN') el.classList.add('cell-span');
       } else if (cell === 'GAP') {
         el.classList.add('cell-gap');
       } else if (cell === 'U') {
@@ -697,7 +707,8 @@ function renderFloor() {
         el.onclick = () => openModal(cell);
 
         let html = `<div class="type-strip" style="background:${color}"></div>`;
-        html += `<div class="room-id">${displayVaId(cell)}</div>`;
+        const cap = ROOM_CAPACITY[cell] ? `<span class="room-cap">(${ROOM_CAPACITY[cell]})</span>` : '';
+        html += `<div class="room-id">${displayVaId(cell)}${cap}</div>`;
         html += `<div class="room-name">${d.name || d.tenantName || '공실'}</div>`;
         if (isOccupied(d) && d.rent) {
           html += `<div class="room-rent">${fmtWon(d.rent)}원</div>`;
@@ -710,6 +721,13 @@ function renderFloor() {
         if (isOccupied(d) && d['invoice_' + currentMonth] && !isExpired) html += `<div class="badge-invoice">완</div>`;
         if (tag && isOccupied(d))                                 html += `<div class="badge-expiry">${tag}</div>`;
         if (isVirtual(cell, d) && isOccupied(d))                  html += `<div class="badge-virtual">비상주</div>`;
+
+        acCovers(cell).forEach(p => {
+          // 카드 테두리(2px)까지 덮도록 위아래 끝은 2px 더 늘린다
+          const top    = p.top === 0 ? '-2px' : p.top + '%';
+          const bottom = p.top + p.height === 100 ? '-2px' : (100 - p.top - p.height) + '%';
+          html += `<div class="ac-cover ac-${p.line}" style="top:${top};bottom:${bottom}"></div>`;
+        });
 
         el.innerHTML = html;
       }
