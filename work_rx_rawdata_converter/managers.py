@@ -116,3 +116,105 @@ def renamed(lines, book):
         if client and names.hospital_key(client[0]) != names.hospital_key(x.hospital):
             out.add((client[0], x.hospital))
     return sorted(out)
+
+
+# ── 기준 파일에 담당자 덧붙이기 ─────────────────────────────────────────
+
+BACKUP_KEEP = 5
+
+
+def known_managers(book):
+    """화면에서 고를 수 있는 담당자 이름들(기준 파일에 이미 있는 것). 품목별 담당자 거래처 표시는 뺀다."""
+    names_ = {m for _, m in book.clients.values() if m} | set(book.by_code.values())
+    return sorted(n for n in names_ if n and not book.is_split(n))
+
+
+def _locate(ws, columns):
+    """(머리글 줄 번호 1부터, {열 이름: 열 번호 1부터}). 못 찾으면 ValueError."""
+    for n, row in enumerate(ws.iter_rows(max_row=_HEADER_SCAN, values_only=True), 1):
+        keys = [re.sub(r"\s+", "", text(v)) for v in row]
+        at = {c: keys.index(k) + 1 for c in columns if (k := re.sub(r"\s+", "", c)) in keys}
+        if len(at) == len(columns):
+            return n, at
+    raise ValueError(f"'{ws.title}' 시트에서 '{'·'.join(columns)}' 머리글을 찾지 못했습니다.")
+
+
+def _next_row(ws, header_no, first_col):
+    """표의 첫 빈 줄 — 정산파일변경이 첫 빈 줄에서 읽기를 멈추므로 빈 줄을 건너뛰어 쓰지 않는다."""
+    n = header_no + 1
+    while text(ws.cell(n, first_col).value):
+        n += 1
+    return n
+
+
+def _backup_master(path):
+    import datetime
+    import shutil
+    stamp = datetime.datetime.now().strftime("%y%m%d_%H%M%S")
+    shutil.copy2(path, path.with_name(f"{path.stem}_백업_({stamp}){path.suffix}"))
+    olds = sorted(path.parent.glob(f"{path.stem}_백업_(*_*){path.suffix}"), key=lambda p: p.name)
+    for old in olds[:-BACKUP_KEEP]:
+        old.unlink()
+
+
+def add_assignments(entries, path=None):
+    """담당자를 기준 파일에 적는다. 저장한 개수를 돌려주고, 담당자 칸이 빈 항목은 건너뛴다.
+
+      {"kind": "client",  "biz": "123-45-67890", "name": 거래처명, "manager": 담당자}  → '거래처별 담당자' (사업자번호가 이미 있으면 그 줄의 담당자 칸)
+      {"kind": "item", "code": 보험코드, "product": 제품, "manager": 담당자}          → 품목별 담당자 시트
+    저장 전에 파일을 복사해 둔다(최근 5개). 엑셀에서 열려 있으면 PermissionError.
+    """
+    import openpyxl
+    path = Path(path or MASTER)
+    todo = [e for e in entries if text(e.get("manager"))]
+    if not todo:
+        return dict(clients=0, items=0)
+    try:
+        with open(path, "ab"):
+            pass
+    except PermissionError:
+        raise PermissionError(f"'{path.name}' 이(가) 열려 있습니다. 엑셀에서 닫고 다시 해 주세요.") from None
+    wb = openpyxl.load_workbook(path)
+    try:
+        done = dict(clients=0, items=0)
+        for e in todo:
+            manager = text(e["manager"])
+            if e.get("kind") == "item":
+                item_sheet = next((n for n in wb.sheetnames if n.endswith(ITEM_SUFFIX)), None)
+                if item_sheet is None:
+                    raise ValueError(f"이름이 '{ITEM_SUFFIX.strip()}' 으로 끝나는 시트가 없습니다: {path.name}")
+                ws = wb[item_sheet]
+                head, at = _locate(ws, ITEM_COLUMNS)
+                code = insurance_code(e["code"])
+                if any(insurance_code(ws.cell(r, at["보험코드"]).value) == code
+                       for r in range(head + 1, ws.max_row + 1) if text(ws.cell(r, at["보험코드"]).value)):
+                    continue                                # 이미 있는 코드(위쪽 줄 우선)는 건드리지 않는다
+                title = text(ws.cell(head + 1, at["품목담당 거래처"]).value)
+                row = _next_row(ws, head, at["품목담당 거래처"])
+                for col, val in (("품목담당 거래처", title), ("보험코드", code), ("제품", text(e.get("product"))), ("담당자", manager)):
+                    cell = ws.cell(row, at[col], val)
+                    cell.number_format = "@"
+                done["items"] += 1
+            else:
+                ws = wb[SHEET]
+                head, at = _locate(ws, CLIENT_COLUMNS)
+                biz = biz_number(e["biz"])
+                if not biz:
+                    continue
+                hit = next((r for r in range(head + 1, ws.max_row + 1)
+                            if biz_number(ws.cell(r, at["사업자번호"]).value) == biz), None)
+                if hit is not None:
+                    if text(ws.cell(hit, at["담당자"]).value):
+                        continue                            # 이미 담당자가 있는 줄은 덮어쓰지 않는다
+                    ws.cell(hit, at["담당자"], manager).number_format = "@"
+                else:
+                    row = _next_row(ws, head, at["사업자번호"])
+                    for col, val in (("사업자번호", text(e["biz"])), ("거래처명", text(e.get("name"))), ("담당자", manager)):
+                        ws.cell(row, at[col], val).number_format = "@"
+                done["clients"] += 1
+        if done["clients"] or done["items"]:
+            _backup_master(path)
+            wb.save(path)
+        return done
+    finally:
+        wb.close()

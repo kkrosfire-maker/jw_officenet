@@ -132,13 +132,13 @@
       "cwd": "C:\\Users\\JW\\Desktop\\workspace\\marketing_kakao_notice_publisher\\dist\\공지자동발행"
     },
     {
-      "id": "custom6",
-      "name": "블로그게시글",
-      "desc": "게시글 초안",
+      "id": "custom13",
+      "name": "블로그초안_임시",
+      "desc": "",
       "group": "온라인마케팅",
-      "icon": "",
+      "icon": "icons/custom13.png",
       "type": "url",
-      "url": "https://office-minipc.tail284706.ts.net:8443/staff?key=36f05410b4fc1a6cc8aae1c2"
+      "url": "https://minipc-gun.tail284706.ts.net/staff?key=36f05410b4fc1a6cc8aae1c2"
     },
     {
       "id": "custom1",
@@ -204,6 +204,15 @@
       "icon": "icons/custom9.png",
       "type": "url",
       "url": "https://medicalnews-tau.vercel.app"
+    },
+    {
+      "id": "custom6",
+      "name": "블로그게시글",
+      "desc": "게시글 초안",
+      "group": "온라인마케팅",
+      "icon": "",
+      "type": "url",
+      "url": "https://office-minipc.tail284706.ts.net:8443/staff?key=36f05410b4fc1a6cc8aae1c2"
     }
   ]
 }

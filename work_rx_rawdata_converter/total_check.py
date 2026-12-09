@@ -1,0 +1,317 @@
+"""전체 통계 오류 확인 — 통합 파일의 가장 최근 yy.mm 시트를 담당자별로 훑는다. 확인 규칙은 이 모듈에만 둔다.
+
+  python -X utf8 total_check.py [통합파일] [시트]
+
+  금액(정산월 기준)
+  1) 급변 담당자: 직전 정산월보다 금액이 ±30% 이상 달라진 담당자(원인 거래처·제조사 상위).
+
+  병원·품목(처방월 기준 — 병원이 실제로 처방한 달. 품목 규칙은 '통계 비교'(compare.py) 를 병원마다 돌린 것)
+  2) 빠진 병원: 최근 4개월 안에 있었는데 이번 처방월에 병원 전체가 없음.
+  3) 빠진 품목: 병원은 있는데 품목만 없음. 직전 3개월 연속이면 !!.
+  4) 처음 나온 품목: 그 병원 과거에 없던 품목(다른 병원이 쓰는지·단가 비교 포함).
+  5) 급증·급감 품목: 직전 처방월 대비 수량이 ±30% 이상 달라진 품목. 과거 최대를 넘으면 표시.
+  병원·품목은 월 규모가 10만원 이상인 것만 보인다(빠진 것은 직전 3개월 월평균, 새·급증감은 그 값과 이번 금액 중 큰 쪽).
+  원인은 알 수 없다 — 누락인지 처방 변경인지 단정하는 말을 쓰지 않는다.
+"""
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+import openpyxl
+
+import compare
+import reader
+from reader import biz_number, insurance_code, month_text, number, text
+
+THRESHOLD = 0.30                # 직전 달 대비 이 비율 이상 달라지면 급변·급증감
+RECENT = compare.RECENT         # 이 기간(달) 안에 있었는데 이번에 없으면 빠진 것
+STREAK = compare.STREAK         # 직전 이 만큼 연속 있었으면 !!
+MIN_AMOUNT = 100_000            # 병원·품목은 월 규모가 이 금액 이상일 때만 보인다
+TOP = 5                         # 급변 담당자의 원인으로 보이는 거래처·제조사 수
+NO_MANAGER = "(담당자 없음)"
+UNKNOWN = "(제조사 모름)"
+
+KIND_LABEL = {"missing": "빠진 품목", "new": "처음 나온 품목", "up": "급증", "down": "급감"}
+
+
+@dataclass
+class Swing:
+    manager: str
+    before: float
+    after: float
+    drivers_hospital: list = field(default_factory=list)       # (이름, 직전, 이번) 변화가 큰 순
+    drivers_maker: list = field(default_factory=list)
+
+    @property
+    def change(self):
+        return self.after - self.before
+
+    @property
+    def percent(self):
+        return None if not self.before else self.change / self.before
+
+
+@dataclass
+class Gone:
+    """빠진 병원."""
+    manager: str
+    hospital: str
+    average: float = 0.0
+    months: int = 0                 # 직전부터 거꾸로 이어서 있었던 달 수
+    alert: bool = False             # 직전 STREAK 달 연속
+
+
+@dataclass
+class ItemFlag:
+    kind: str                       # missing | new | up | down
+    manager: str
+    hospital: str
+    code: str
+    product: str
+    maker: str
+    before: "float | None" = None   # 직전 처방월 수량
+    after: "float | None" = None    # 이번 처방월 수량
+    scale: float = 0.0              # 월 규모(금액)
+    alert: bool = False             # 빠진 품목: 직전 STREAK 달 연속
+    note: str = ""
+
+    @property
+    def percent(self):
+        return None if not self.before or self.after is None else (self.after - self.before) / self.before
+
+
+@dataclass
+class Check:
+    sheet: str
+    months: list                    # 정산월 오름차순
+    rx_months: list = field(default_factory=list)              # 처방월 오름차순
+    current: str = ""
+    previous: str = ""
+    rx_current: str = ""
+    rx_previous: str = ""
+    total_before: float = 0.0
+    total_after: float = 0.0
+    swings: list = field(default_factory=list)                 # 기준 이상 달라진 담당자
+    stable: int = 0                                            # 기준 안쪽인 담당자 수
+    gone_hospitals: list = field(default_factory=list)
+    items: list = field(default_factory=list)                  # ItemFlag
+    hidden: int = 0                                            # 월 규모가 작아 보이지 않은 병원·품목
+    note: str = ""
+
+
+def latest_sheet(names):
+    months = sorted(n for n in names if len(n) == 5 and n[2] == "." and n[:2].isdigit() and n[3:].isdigit())
+    return months[-1] if months else None
+
+
+_WANT = {"month": "정산월", "rx": "처방월", "manager": "영업담당자", "hospital": "거래처", "biz": "사업자등록번호",
+         "maker": "제조사", "code": "보험코드", "product": "제품", "amount": "금액", "price": "단가",
+         "qty_out": "수량(원외)", "qty_in": "수량(원내)", "status": "처방전상태"}
+
+
+def load_rows(path, sheet=None):
+    """통합 파일의 시트 → (시트 이름, 줄 목록 [dict]). 필요한 열만 머리글 이름으로 읽는다."""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = sheet or latest_sheet(wb.sheetnames)
+        if sheet is None or sheet not in wb.sheetnames:
+            raise ValueError("통합 파일에 yy.mm 시트가 없습니다.")
+        ws = wb[sheet]
+        ws.reset_dimensions()
+        rows = ws.iter_rows(values_only=True)
+        header = [reader._key(h) for h in next(rows)]
+        at = {k: header.index(reader._key(v)) for k, v in _WANT.items() if reader._key(v) in header}
+        for need in ("month", "rx", "manager", "hospital", "amount"):
+            if need not in at:
+                raise ValueError(f"'{sheet}' 시트에 '{_WANT[need]}' 열이 없습니다.")
+        out = []
+        for r in rows:
+            get = lambda k: r[at[k]] if k in at and at[k] < len(r) else None
+            month, rx, amount = month_text(get("month")), month_text(get("rx")), number(get("amount"))
+            if not month or not rx or amount is None:
+                continue
+            out.append(dict(month=month, rx=rx, manager=text(get("manager")) or NO_MANAGER, hospital=text(get("hospital")),
+                            biz=biz_number(get("biz")), maker=text(get("maker")) or UNKNOWN,
+                            code=insurance_code(get("code")), product=text(get("product")), amount=amount,
+                            price=number(get("price")), qty_out=number(get("qty_out")), qty_in=number(get("qty_in")),
+                            status=text(get("status"))))
+        return sheet, out
+    finally:
+        wb.close()
+
+
+def _hospital_key(r):
+    return r["biz"] or "~" + r["hospital"]
+
+
+def _lines(rows):
+    """통계 비교(compare)가 읽는 reader.Line 으로. 사업자번호가 없으면 거래처 이름으로 구분한다."""
+    return [reader.Line(row=i, rx_month=r["rx"], input_month=r["month"], hospital=r["hospital"], biz=_hospital_key(r),
+                        pharma="", code=r["code"], product=r["product"], amount=r["amount"], price=r.get("price"),
+                        qty_out=r.get("qty_out"), qty_in=r.get("qty_in"), status=r.get("status", ""), maker=r["maker"])
+            for i, r in enumerate(rows)]
+
+
+def _swings(rows, res):
+    prev, cur = res.previous, res.current
+    tot = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        if r["month"] in (prev, cur):
+            tot[r["manager"]][r["month"]] += r["amount"]
+    flagged = []
+    for manager, by in tot.items():
+        before, after = by[prev], by[cur]
+        if not before and not after:
+            continue
+        pct = None if not before else (after - before) / abs(before)
+        if pct is None or abs(pct) >= THRESHOLD:
+            flagged.append(Swing(manager, before, after))
+        else:
+            res.stable += 1
+    for sw in flagged:
+        for attr, name_of in (("drivers_hospital", lambda r: r["hospital"] or r["biz"]), ("drivers_maker", lambda r: r["maker"])):
+            by = defaultdict(lambda: [0.0, 0.0])
+            for r in rows:
+                if r["manager"] == sw.manager and r["month"] in (prev, cur):
+                    by[name_of(r)][0 if r["month"] == prev else 1] += r["amount"]
+            top = sorted(by.items(), key=lambda kv: -abs(kv[1][1] - kv[1][0]))[:TOP]
+            setattr(sw, attr, [(n, b, a) for n, (b, a) in top if a != b])
+    res.swings = sorted(flagged, key=lambda s: -abs(s.change))
+
+
+def _gone_hospitals(rows, rx_months, res):
+    cur = rx_months[-1]
+    hist = rx_months[-1 - RECENT:-1]
+    hosp = defaultdict(lambda: defaultdict(float))       # (담당자, 병원) → 처방월 → 금액
+    name = {}
+    for r in rows:
+        key = (r["manager"], _hospital_key(r))
+        hosp[key][r["rx"]] += r["amount"]
+        name[key] = r["hospital"] or r["biz"]
+    for key, by in hosp.items():
+        if by.get(cur):
+            continue
+        had = [m for m in hist if by.get(m)]
+        if not had:
+            continue
+        run = 0
+        for m in reversed(rx_months[:-1]):
+            if by.get(m):
+                run += 1
+            else:
+                break
+        avg = sum(by[m] for m in had) / len(had)
+        if avg < MIN_AMOUNT:
+            res.hidden += 1
+            continue
+        res.gone_hospitals.append(Gone(key[0], name[key], avg, run, run >= STREAK))
+    res.gone_hospitals.sort(key=lambda g: (not g.alert, -g.average))
+
+
+def _items(rows, lines, rx_months, res):
+    """병원마다 통계 비교(compare)를 돌려 빠진·처음 나온 품목을, 같은 자료로 급증·급감을 찾는다."""
+    cur, base = rx_months[-1], rx_months[-2]
+    near = rx_months[-1 - STREAK:-1]
+    manager = {}                                         # (병원, 보험코드) → 담당자, 가장 늦은 처방월 것
+    for r in sorted(rows, key=lambda r: r["rx"]):
+        manager[(_hospital_key(r), r["code"])] = r["manager"]
+    qty, amount = defaultdict(float), defaultdict(float)
+    for x in lines:
+        qty[(x.biz, x.code, x.rx_month)] += (x.qty_out or 0) + (x.qty_in or 0)
+        amount[(x.biz, x.code, x.rx_month)] += x.amount
+    flags = []
+
+    def add(kind, biz, item, scale, **kw):
+        if scale < MIN_AMOUNT:
+            res.hidden += 1
+            return
+        flags.append(ItemFlag(kind, manager.get((biz, item.code), NO_MANAGER), hospital_name[biz], item.code,
+                              item.product or item.code, item.maker, scale=scale, **kw))
+
+    hospital_name = {x.biz: x.hospital for x in lines}
+    for biz in sorted({x.biz for x in lines if x.rx_month == cur}):
+        report = compare.compare(compare.from_lines(lines, biz, cur), lines, biz, cur)
+        for m in report.missing:
+            add("missing", biz, m, m.average, before=qty.get((biz, m.code, base), 0.0), after=0.0, alert=m.streak)
+        for it in report.new_items:
+            add("new", biz, it, it.amount or 0.0, after=it.qty, note=it.note)
+        over = {it.code: it.note for it in report.over_max}
+        for code in {c for (b, c, m) in qty if b == biz and m == cur}:
+            before, after = qty.get((biz, code, base), 0.0), qty[(biz, code, cur)]
+            if before <= 0 or after <= 0 or abs(after - before) / before < THRESHOLD:
+                continue
+            avg = sum(amount.get((biz, code, m), 0.0) for m in near) / len(near)
+            item = compare.Item(code, "", "")
+            item.product = next((x.product for x in lines if x.biz == biz and x.code == code and x.product), "")
+            item.maker = next((x.maker for x in lines if x.biz == biz and x.code == code and x.maker), "")
+            add("up" if after > before else "down", biz, item, max(avg, amount.get((biz, code, cur), 0.0)),
+                before=before, after=after, note=over.get(code, ""))
+    order = {"missing": 0, "up": 1, "down": 2, "new": 3}
+    res.items = sorted(flags, key=lambda f: (order[f.kind], not f.alert, -f.scale))
+
+
+def check(rows, sheet=""):
+    months = sorted({r["month"] for r in rows})
+    rx_months = sorted({r["rx"] for r in rows})
+    res = Check(sheet, months, rx_months)
+    if len(months) < 2 or len(rx_months) < 2:
+        res.note = "정산월과 처방월이 각각 두 달 이상 있어야 비교할 수 있습니다."
+        return res
+    res.current, res.previous = months[-1], months[-2]
+    res.rx_current, res.rx_previous = rx_months[-1], rx_months[-2]
+    res.total_before = sum(r["amount"] for r in rows if r["month"] == res.previous)
+    res.total_after = sum(r["amount"] for r in rows if r["month"] == res.current)
+    _swings(rows, res)
+    _gone_hospitals(rows, rx_months, res)
+    _items(rows, _lines(rows), rx_months, res)
+    return res
+
+
+def run(path, sheet=None):
+    name, rows = load_rows(path, sheet)
+    return check(rows, name)
+
+
+def to_dict(res):
+    """화면용."""
+    pct = lambda p: None if p is None else round(p * 100)
+    return dict(
+        sheet=res.sheet, months=res.months, rx_months=res.rx_months, current=res.current, previous=res.previous,
+        rx_current=res.rx_current, rx_previous=res.rx_previous, note=res.note,
+        total_before=res.total_before, total_after=res.total_after, stable=res.stable, hidden=res.hidden,
+        threshold=round(THRESHOLD * 100), streak=STREAK, min_amount=MIN_AMOUNT,
+        swings=[dict(manager=s.manager, before=s.before, after=s.after, change=s.change, percent=pct(s.percent),
+                     hospitals=[dict(name=n, before=b, after=a) for n, b, a in s.drivers_hospital],
+                     makers=[dict(name=n, before=b, after=a) for n, b, a in s.drivers_maker]) for s in res.swings],
+        gone_hospitals=[dict(manager=g.manager, hospital=g.hospital, average=g.average, months=g.months, alert=g.alert)
+                        for g in res.gone_hospitals],
+        items=[dict(kind=f.kind, label=KIND_LABEL[f.kind], manager=f.manager, hospital=f.hospital, code=f.code,
+                    product=f.product, maker=f.maker, before=f.before, after=f.after, percent=pct(f.percent),
+                    scale=f.scale, alert=f.alert, note=f.note) for f in res.items])
+
+
+def report(res):
+    if res.note:
+        return res.note
+    lines = [f"{res.sheet} 시트 · 정산월 {res.previous} → {res.current}: {res.total_before:,.0f}원 → {res.total_after:,.0f}원",
+             f"\n[급변 ±{THRESHOLD:.0%} 이상 담당자 {len(res.swings)}명 / 기준 안쪽 {res.stable}명]"]
+    for s in res.swings:
+        p = "신규" if s.percent is None else f"{s.percent:+.0%}"
+        lines.append(f"  {s.manager}: {s.before:,.0f} → {s.after:,.0f} ({s.change:+,.0f}원, {p})")
+        lines += [f"      거래처 {n}: {b:,.0f} → {a:,.0f}" for n, b, a in s.drivers_hospital[:3]]
+    lines.append(f"\n처방월 {res.rx_previous} → {res.rx_current} (월 규모 {MIN_AMOUNT:,}원 이상만, 작아서 숨김 {res.hidden}건)")
+    lines.append(f"[빠진 병원 {len(res.gone_hospitals)}곳]")
+    lines += [f"  {'!!' if g.alert else '  '} {g.manager} · {g.hospital} ({g.months}개월 연속, 월평균 {g.average:,.0f}원)" for g in res.gone_hospitals[:15]]
+    for kind, label in KIND_LABEL.items():
+        group = [f for f in res.items if f.kind == kind]
+        lines.append(f"[{label} {len(group)}건]")
+        for f in group[:12]:
+            q = "" if f.before is None and f.after is None else f" 수량 {f.before or 0:g} → {f.after or 0:g}"
+            lines.append(f"  {'!!' if f.alert else '  '} {f.manager} · {f.hospital} · {f.product} [{f.maker}]{q} (월 {f.scale:,.0f}원){' ' + f.note if f.note else ''}")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import total_stats
+    src = sys.argv[1] if len(sys.argv) > 1 else total_stats.TOTAL_FILE
+    print(report(run(src, sys.argv[2] if len(sys.argv) > 2 else None)))

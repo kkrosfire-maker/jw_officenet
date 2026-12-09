@@ -17,6 +17,7 @@ import criteria
 import rx_compare
 import schedule
 import store
+import total_tab
 from shared import closing, ledger, names
 
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -30,9 +31,10 @@ def default_month(today):
     return months[-1]
 
 
-class Api(rx_compare.RxApi):
+class Api(rx_compare.RxApi, total_tab.TotalApi):
     def __init__(self):
         self._rx_init()              # '통계 비교' 탭
+        self._tot_init()             # '전체 통계 비교' 탭
         self._window = None
         self._cur = None             # 화면에 열려 있는 (연, 월) — 끌어다 놓은 파일의 달을 정할 때 쓴다
 
@@ -351,6 +353,12 @@ def _bind_drop(window, api):
         if not paths:
             js("onWorkFileDropped", dict(ok=False, error="파일 위치를 알 수 없습니다. 위쪽 버튼으로 직접 선택해 주세요."))
             return
+        if api._tot_on:                  # 전체 통계 비교 탭: 엑셀 한 개 = 그 달 rawdata
+            xl = [p for p in paths if total_tab.is_raw_name(p)]
+            if xl:
+                js("onTotalStart")
+                js("onTotalResult", api.total_run(xl[0], False))
+                paths = []
         if api._rx_on:                   # 통계 비교 탭: 그림은 캡처, 처방데이터 엑셀은 rawdata. 그 밖의 파일은 아래대로
             mine = [p for p in paths if Path(p).suffix.lower() in rx_compare.IMAGE_SUFFIXES or rx_compare.is_raw(p)]
             if mine:

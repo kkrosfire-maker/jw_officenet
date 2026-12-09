@@ -206,7 +206,7 @@ class SessionTest(unittest.TestCase):
 class DropRoutingTest(unittest.TestCase):
     """창에 놓은 파일: 비교 탭이 아닐 때는 지금까지와 같다."""
 
-    def drop(self, on, paths):
+    def drop(self, on, paths, total=False):
         import app
         calls = []
 
@@ -218,8 +218,8 @@ class DropRoutingTest(unittest.TestCase):
         events = Events()
         window = mock.MagicMock()
         window.dom.document.events.drop = events
-        api = mock.MagicMock(_rx_on=on, _cur=(2026, 12))
-        api.set_work_file.return_value = api.import_path.return_value = api.rx_drop.return_value = {}
+        api = mock.MagicMock(_rx_on=on, _tot_on=total, _cur=(2026, 12))
+        api.set_work_file.return_value = api.import_path.return_value = api.rx_drop.return_value = api.total_run.return_value = {}
         with mock.patch("webview.dom.DOMEventHandler", lambda fn, *a: fn):
             app._bind_drop(window, api)
             handler = window.dom.document.events.drop
@@ -237,6 +237,12 @@ class DropRoutingTest(unittest.TestCase):
         api.rx_drop.assert_called_once_with(["a.png", "처방데이터_엑셀_1.xlsx"])
         api.import_path.assert_not_called()
         api.set_work_file.assert_called_once_with("1.통계입력_2612.xlsx")
+
+    def test_total_tab_takes_one_excel_as_rawdata(self):
+        api = self.drop(False, ["a.png", "처방데이터_엑셀_1.xlsx"], total=True)
+        api.total_run.assert_called_once_with("처방데이터_엑셀_1.xlsx", False)
+        api.set_work_file.assert_not_called()
+        api.import_path.assert_not_called()
 
 
 class CopiedPathTest(unittest.TestCase):
