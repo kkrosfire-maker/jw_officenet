@@ -91,10 +91,18 @@ def _excel_wb():
     import pythoncom, win32com.client
     pythoncom.CoInitialize()
     xl = win32com.client.Dispatch("Excel.Application")
+    locked = "엑셀이 읽기 전용으로 열려 저장할 수 없어요. 다른 PC나 창에서 엑셀을 닫은 뒤 다시 시도해 주세요."
     for wb in xl.Workbooks:
-        if os.path.normcase(wb.FullName) == os.path.normcase(XLSX): return xl, wb, False
-    was_visible = xl.Visible
-    wb = xl.Workbooks.Open(XLSX)
+        if os.path.normcase(wb.FullName) == os.path.normcase(XLSX):
+            if wb.ReadOnly: raise RuntimeError(locked)
+            return xl, wb, False
+    alerts = xl.DisplayAlerts
+    xl.DisplayAlerts = False      # '사용 중' 안내창에 멈추지 않고 읽기 전용으로 열리게 한 뒤 아래에서 확인
+    try: wb = xl.Workbooks.Open(XLSX, Notify=False)
+    finally: xl.DisplayAlerts = alerts
+    if wb.ReadOnly:
+        wb.Close(False)
+        raise RuntimeError(locked)
     return xl, wb, True
 
 def _pj(d):                # 날짜 문자열 -> 엑셀 날짜
@@ -148,7 +156,8 @@ def _norm(col, v):
     return str(v).strip()
 
 def _find(c, kind, rows, num_hint):
-    """같은 고객의 기존 행 찾기: 이 화면에서 등록한 고객번호(연락처나 이름이 같을 때) → 계약중/예정인 같은 연락처"""
+    """같은 고객의 기존 행 찾기: 이 화면에서 등록한 고객번호(연락처나 이름이 같을 때) → 계약중/예정인 같은 연락처
+    → 연락처를 비워 둔 경우에는 계약중/예정인 같은 호실 + 같은 이름"""
     if num_hint:
         for r in rows:
             if r["A"] == num_hint and (_digits(r.get("G")) == _digits(c.get("phone")) or str(r.get("E") or "").strip() == (c.get("rep") or "").strip()):
@@ -157,6 +166,16 @@ def _find(c, kind, rows, num_hint):
     if ph:
         for r in rows:
             if r.get("B") == kind and _digits(r.get("G")) == ph and r.get("L") in ("계약중", "예정", None): return r
+        return None
+    room = (c.get("room") or "").strip()
+    rep, company = (c.get("rep") or "").strip(), (c.get("company") or "").strip()
+    if room and (rep or company):
+        for r in rows:
+            if r.get("B") != kind or _digits(r.get("G")) or r.get("L") not in ("계약중", "예정", None): continue
+            if str(r.get("C") or "").strip() != room: continue
+            if rep and str(r.get("E") or "").strip() != rep: continue
+            if company and str(r.get("D") or "").strip() != company: continue
+            return r
     return None
 
 def check(c):

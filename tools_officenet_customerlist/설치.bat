@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title 정원오피스넷 고객정보 입력 v2.0 - 설치
+title 정원오피스넷 고객정보 입력 v2.1 - 설치
 cd /d "%~dp0"
 echo.
 echo ===== 정원오피스넷 고객정보 입력 설치 =====
@@ -45,15 +45,15 @@ echo.
 
 echo [5/5] 바탕화면 바로가기 만들기
 set LNK=
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$d=[Environment]::GetFolderPath('Desktop'); $l=Join-Path $d '고객정보 입력 v2.0.lnk'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($l); $s.TargetPath='%~dp0고객정보입력_v2.0.bat'; $s.WorkingDirectory='%~dp0'; $s.Save(); $l"`) do set LNK=%%P
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$d=[Environment]::GetFolderPath('Desktop'); $l=Join-Path $d '고객정보 입력 v2.1.lnk'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut($l); $s.TargetPath='%~dp0고객정보입력_v2.1.bat'; $s.WorkingDirectory='%~dp0'; $s.Save(); $l"`) do set LNK=%%P
 if defined LNK if exist "%LNK%" (
   echo   바로가기를 만들었어요: %LNK%
   echo   ^(내 PC의 '바탕화면' 폴더가 OneDrive 안에 있으면 그쪽에 만들어져요^)
 ) else (
-  echo   바로가기 만들기 실패 - %~dp0고객정보입력_v2.0.bat 을 직접 실행하거나 우클릭 - 바로가기 만들기 를 쓰세요.
+  echo   바로가기 만들기 실패 - %~dp0고객정보입력_v2.1.bat 을 직접 실행하거나 우클릭 - 바로가기 만들기 를 쓰세요.
 )
 echo.
-echo ===== 설치 완료. 바탕화면의 '고객정보 입력 v2.0' 또는 고객정보입력_v2.0.bat 으로 실행하세요 =====
+echo ===== 설치 완료. 바탕화면의 '고객정보 입력 v2.1' 또는 고객정보입력_v2.1.bat 으로 실행하세요 =====
 echo 처음 저장할 때 officeboard 비밀번호를 한 번 물어봐요.
 echo.
 pause
