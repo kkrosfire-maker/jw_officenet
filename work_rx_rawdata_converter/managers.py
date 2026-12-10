@@ -15,7 +15,7 @@ import reader
 from reader import biz_number, insurance_code, text
 from shared import names
 
-MASTER = Path(__file__).resolve().with_name("담당자_기준.xlsx")
+MASTER = reader.HOME / "담당자_기준.xlsx"
 SHEET = "거래처별 담당자"
 ITEM_SUFFIX = " 품목"                    # 품목별 담당자 시트 이름의 끝
 CLIENT_COLUMNS = ("사업자번호", "거래처명", "담당자")

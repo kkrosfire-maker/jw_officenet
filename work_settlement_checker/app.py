@@ -357,7 +357,7 @@ def _bind_drop(window, api):
             xl = [p for p in paths if total_tab.is_raw_name(p)]
             if xl:
                 js("onTotalStart")
-                js("onTotalResult", api.total_run(xl[0], False))
+                js("onTotalResult", api.total_run(xl[0]))
                 paths = []
         if api._rx_on:                   # 통계 비교 탭: 그림은 캡처, 처방데이터 엑셀은 rawdata. 그 밖의 파일은 아래대로
             mine = [p for p in paths if Path(p).suffix.lower() in rx_compare.IMAGE_SUFFIXES or rx_compare.is_raw(p)]

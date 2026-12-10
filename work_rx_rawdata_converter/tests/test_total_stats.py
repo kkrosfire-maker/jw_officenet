@@ -80,6 +80,14 @@ class PrepareTest(unittest.TestCase):
         with self.assertRaises(total_stats.TotalStatsError):
             total_stats.prepare(path, self.book)
 
+    def test_sheet_keeps_latest_four_settle_months(self):
+        rows = [line("111-11-11111", month=f"2026-{m - 1:02d}", settle=f"2026-{m:02d}") for m in range(7, 13)]
+        path = self.raw(rows)
+        got = total_stats.prepare(path, self.book)
+        col = got.header.index("정산월")
+        self.assertEqual([r[col] for r in got.rows], ["2026-09", "2026-10", "2026-11", "2026-12"])
+        self.assertEqual(len(total_stats.prepare(path, self.book, months=None).rows), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

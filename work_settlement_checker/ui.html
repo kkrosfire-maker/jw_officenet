@@ -107,6 +107,12 @@ body.dragging::after{content:"작업 엑셀(.xlsx) 또는 마감표 이미지(.p
 .body.open .bar .eyebrow{display:none}      /* 상세가 열려 좁아져도 버튼이 안내 문구 오른쪽에 남게 */
 .seg button{padding:4px 14px;font-size:13px;font-weight:700}
 .seg button.on{background:var(--brand);color:var(--lime);border-color:var(--brand)}
+#findBox{position:fixed;top:14px;right:18px;z-index:50;display:flex;gap:8px;align-items:center;background:var(--card);border:2px solid var(--brand);border-radius:12px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#findBox input{font:inherit;width:190px;padding:5px 10px;border:1px solid var(--line);border-radius:8px}
+#findCount{font-size:13px;color:var(--sub);max-width:340px}
+.cell .pf.dim,.cell .ph.dim{opacity:.2}
+.cell .pf.hit,.cell .ph.hit{outline:2px solid var(--brand);font-weight:800}
+.cell .pf.now,.cell .ph.now{outline:3px solid var(--late);background:#fff59d}
 .cell .pf{display:flex;gap:6px;justify-content:space-between;align-items:baseline;margin-top:2px;padding:3px 9px;border-radius:6px;font-size:13px}
 .cell .pf .nm{min-width:0;overflow-wrap:anywhere}
 .cell .pf .rt{white-space:nowrap}
@@ -220,6 +226,7 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .hfoot .path{overflow-wrap:anywhere;margin-bottom:4px}
 .hfoot a{color:var(--g3);font-weight:700;font-size:13px}
 .viewing{background:var(--brand-soft);border:1px solid var(--g3);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:700;color:var(--brand)}
+.rx.tot th{cursor:pointer;user-select:none} .rx th[data-dir]:not([data-dir=""])::after{content:" " attr(data-dir);font-size:10px;color:var(--brand)}
 .rx tr.mkrow{cursor:pointer} .rx tr.mkrow:hover td{background:var(--brand-soft)}
 .rx .mkarrow{display:inline-block;width:14px;color:var(--sub)}
 .rx tr.mkitem td{background:#f6f8f6;font-size:14px} .rx tr.mkitem td:first-child{padding-left:34px}
@@ -364,6 +371,52 @@ function calHtml() {
   }
   return html + `</div>`;
 }
+
+/* ---------- 달력에서 제약사 찾기 (Ctrl+F) ---------- */
+const FIND = {open: false, q: "", at: -1, back: null};      // back: 찾기 전에 보던 칸 종류(담당자·제약사)
+const findKey = t => (t || "").replace(/\(주\)|㈜|주식회사|\s/g, "").toLowerCase();
+const findHits = () => { const q = findKey(FIND.q); return q ? [...document.querySelectorAll(".cal .pf .nm, .cal .ph > span")].filter(n => findKey(`${n.title} ${n.textContent}`).includes(q)).map(n => n.closest(".pf, .ph")) : []; };
+function findPaint(jump) {                                  // 달력을 다시 그릴 때마다 표시를 입힌다
+  if (!FIND.open) return;
+  const hits = findHits(), q = findKey(FIND.q);
+  document.querySelectorAll(".cal .pf, .cal .ph").forEach(e => { e.classList.toggle("dim", !!q && !hits.includes(e)); e.classList.remove("hit", "now"); });
+  hits.forEach(e => e.classList.add("hit"));
+  FIND.at = hits.length ? ((FIND.at % hits.length) + hits.length) % hits.length : -1;
+  if (hits.length) { hits[FIND.at].classList.add("now"); if (jump) hits[FIND.at].scrollIntoView({block: "center", behavior: "smooth"}); }
+  const days = new Set(hits.map(e => e.closest(".cell").querySelector(".n").textContent));
+  $("#findCount").textContent = !q ? "" : hits.length ? `${FIND.at + 1}/${hits.length} · ${[...days].join(", ")}일` : "이 달 달력에 없습니다";
+}
+function findOpen() {
+  if (!FIND.open) {
+    FIND.open = true;
+    if (!preview() && calBy !== "pharma") { FIND.back = calBy; calBy = "pharma"; render(); }
+    const box = document.createElement("div");
+    box.id = "findBox";
+    box.innerHTML = `<input id="findInput" placeholder="제약사 이름" autocomplete="off"><span id="findCount"></span><button data-find="-1" title="이전 (Shift+Enter)">▲</button><button data-find="1" title="다음 (Enter)">▼</button><button data-find="0" title="닫기 (Esc)">✕</button>`;
+    document.body.appendChild(box);
+    $("#findInput").value = FIND.q;
+  }
+  $("#findInput").select(); $("#findInput").focus(); findPaint(true);
+}
+function findClose() {
+  if (!FIND.open) return;
+  FIND.open = false; $("#findBox").remove();
+  document.querySelectorAll(".cal .pf, .cal .ph").forEach(e => e.classList.remove("dim", "hit", "now"));
+  if (FIND.back) { calBy = FIND.back; FIND.back = null; render(); }
+}
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyF") { if (tab === "cal") { e.preventDefault(); findOpen(); } return; }
+  if (!FIND.open) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); findClose(); }
+  else if (e.key === "Enter" && e.target.id === "findInput") { e.preventDefault(); FIND.at += e.shiftKey ? -1 : 1; findPaint(true); }
+}, true);
+document.addEventListener("input", e => { if (e.target.id === "findInput") { FIND.q = e.target.value; FIND.at = 0; findPaint(true); } });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-find]");
+  if (b) { if (b.dataset.find === "0") findClose(); else { FIND.at += +b.dataset.find; findPaint(true); } }
+  else if (FIND.open && e.target.closest("[data-tab]")) { FIND.back = FIND.back && (calBy = FIND.back, null); findClose(); }
+});
+new MutationObserver(() => findPaint(false)).observe(document.getElementById("main"), {childList: true});
 
 /* ---------- 담당자별 ---------- */
 function mgrHtml() {
@@ -558,7 +611,7 @@ function render() {
     $("#main").innerHTML = rxHtml(); $("#body").classList.add("open", "rxside"); $("#side").innerHTML = rxHistoryHtml(); return;
   }
   if (tab === "tot") {                                   // 전체 통계 비교도 마감표·작업 엑셀과 무관하다
-    $("#main").innerHTML = totHtml(); $("#body").classList.remove("open", "rxside"); $("#side").innerHTML = ""; return;
+    $("#main").innerHTML = totHtml(); totSortAll(); $("#body").classList.remove("open", "rxside"); $("#side").innerHTML = ""; return;
   }
   if (tab === "crit") {                                  // 정산불가 기준도 마감표·작업 엑셀과 무관하다
     if (!$("#critBody")) $("#main").innerHTML = critHtml();   // 검색칸이 있으면 그대로 두고 표만 다시 그린다(입력 중 끊기지 않게)
@@ -702,27 +755,40 @@ async function totLoad() {
   TOT = await call("total_state"); if (tab === "tot") render();
   if (TOT.exists && !TOT.check && !totBusy) { const r = await call("total_check"); if (r.ok) { TOT.check = r.check; if (tab === "tot") render(); } else toast(r.error, 8000); }
 }
-function onTotalStart() { totBusy = true; toast("rawdata를 변환하고 엑셀 피벗을 만드는 중입니다… (1분 정도 걸립니다)", 120000); render(); }
+function onTotalStart(msg) { totBusy = true; toast(msg || "rawdata를 기준 데이터와 비교하는 중입니다…", 120000); render(); }
+const totBuilding = "기준 데이터에 반영하고 엑셀 피벗을 만드는 중입니다… (1분 정도 걸립니다)";
 async function onTotalResult(r) {
   totBusy = false; $("#toast").style.display = "none";
-  if (r && r.duplicate && confirm(`'${r.duplicate}' 시트가 이미 있습니다.\n\n같은 달 rawdata를 다시 넣는 것이면 덮어쓸까요? (기존 시트 내용은 바뀌고, 통합 파일은 백업 폴더에 먼저 복사됩니다)`)) {
-    onTotalStart(); return onTotalResult(await call("total_run", r.path, true));
-  }
   if (r && r.error) toast(r.error, 12000);
   else if (r && r.saved) toast(`담당자 ${r.saved.clients + r.saved.items}건을 기준 파일에 저장하고 다시 변환했습니다`, 7000);
-  if (r && r.last) TOT = Object.assign(TOT || {}, r);
+  else if (r && r.applied != null) toast(`${r.applied}건을 반영하고 파일을 만들었습니다`, 7000);
+  else if (r && r.same) toast("기준 데이터에 반영할 것은 없습니다. 파일은 만들 수 있습니다", 7000);
+  if (r && r.ok) TOT = Object.assign(TOT || {}, r);
   await totLoad();
+}
+function totPendingHtml() {
+  const p = TOT.pending;
+  if (!p) return "";
+  const diff = (a, b, f) => a === b ? f(b) : `${f(a)} → <b>${f(b)}</b>`;
+  const cells = c => `<td>${esc(c.rx_month)}</td><td>${esc(c.hospital)}</td><td>${esc(c.product)}</td><td class="maker">${esc(c.maker)}</td>`;
+  const rows = p.changes.map(c => `<tr><td><input type="checkbox" data-totkey="${esc(c.key)}" checked></td><td>${esc(c.kind)}</td>${cells(c)}<td class="num">${c.kind === "새로 추가" ? num(c.after_qty) : diff(c.before_qty, c.after_qty, num)}</td><td class="num">${c.kind === "새로 추가" ? won(c.after_amount) : diff(c.before_amount, c.after_amount, won)}</td></tr>`).join("");
+  const added = p.changes.filter(c => c.kind === "새로 추가").length;
+  return `<div class="card"><h3>확인이 필요합니다 <small>${esc(p.raw)} · 값 다름 ${p.changes.length - added}건 · 새로 추가 ${added}건</small></h3>
+    <div class="sub">체크한 항목만 기준 데이터에 반영하고, 기준 데이터의 최근 4개월(정산월)로 시트와 피벗을 만듭니다. 반영하기 전에는 아무것도 바뀌지 않습니다.${p.problem_count ? ` 읽지 못한 줄 ${p.problem_count}줄은 비교에서 빠졌습니다.` : ""}</div>
+    ${p.changes.length ? `<div class="tscroll" style="max-height:480px;overflow:auto;margin-top:8px"><table><tr><th><input type="checkbox" id="totAll" checked title="전체 선택"></th><th>종류</th><th>처방월</th><th>병원</th><th>품목</th><th>제조사</th><th>수량</th><th>금액</th></tr>${rows}</table></div>` : `<div style="margin-top:8px;color:var(--ok)">반영할 것은 없습니다</div>`}
+    ${p.absent.length ? `<details style="margin-top:8px"><summary>기준 데이터에는 있는데 새 파일에 없는 것 ${p.absent.length}건 (지우지 않습니다)</summary><div class="tscroll" style="max-height:300px;overflow:auto"><table><tr><th>처방월</th><th>병원</th><th>품목</th><th>제조사</th><th>수량</th><th>금액</th></tr>${p.absent.map(c => `<tr>${cells(c)}<td class="num">${num(c.before_qty)}</td><td class="num">${won(c.before_amount)}</td></tr>`).join("")}</table></div></details>` : ""}
+    <div class="row" style="margin-top:8px"><button class="primary" data-totapply="1" ${totBusy ? "disabled" : ""}>${p.changes.length ? "체크한 항목 반영하고 파일 만들기" : "파일 만들기"}</button><button data-totcancel="1" ${totBusy ? "disabled" : ""}>취소</button></div></div>`;
 }
 function totHtml() {
   if (!TOT) return `<div class="empty">불러오는 중…</div>`;
   const last = TOT.last;
-  const info = `<div class="card"><h3>통합 파일 <small>매달 rawdata 를 넣으면 yy.mm 시트가 여기에 쌓입니다</small></h3>
+  const info = `<div class="card"><h3>통합 파일 <small>확인한 내용을 반영할 때마다 yy.mm 시트와 피벗을 만듭니다</small></h3>
     <div class="sub" style="word-break:break-all">${esc(TOT.file)}${TOT.exists ? "" : " (아직 없음 — 첫 rawdata 를 넣으면 만들어집니다)"}</div>
     ${TOT.sheets.length ? `<div class="row" style="margin-top:8px">${TOT.sheets.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:8px"><button data-totopen="file" ${TOT.exists ? "" : "disabled"}>통합 파일 열기</button><button data-totopen="folder">폴더 열기</button></div></div>`;
   const drop = `<div class="dropbox">이번 달 <b>rawdata 엑셀</b>(처방데이터_엑셀_….xlsx)을 이 창에 끌어다 놓거나 아래 버튼으로 고르세요
     <div class="row"><button class="primary" data-totpick="1" ${totBusy ? "disabled" : ""}>${totBusy ? "처리 중…" : "rawdata 선택"}</button></div></div>`;
-  let out = `<div class="rx">${drop}${info}`;
+  let out = `<div class="rx tot">${drop}${totPendingHtml()}${info}`;
   if (last) {
     out += `<div class="card"><h3>방금 처리한 결과 <small>${esc(last.raw)}</small></h3>
       <div>시트 <b>${esc(last.sheet)}</b> ${last.replaced ? "덮어씀" : "추가"} · ${last.rows.toLocaleString("ko-KR")}줄 · 영업담당자 ${last.changed.toLocaleString("ko-KR")}줄 바뀜 · 피벗 원본을 이 시트로 옮겼습니다</div>
@@ -741,6 +807,7 @@ let TOTMGR = "", TOTKIND = "";                            // 오류 확인 필�
 document.addEventListener("change", e => {
   if (e.target.id === "totMgr") { TOTMGR = e.target.value; render(); }
   else if (e.target.id === "totKind") { TOTKIND = e.target.value; render(); }
+  else if (e.target.id === "totAll") document.querySelectorAll("[data-totkey]").forEach(c => { c.checked = e.target.checked; });
 });
 function totCheckHtml() {
   const c = TOT.check;
@@ -752,22 +819,62 @@ function totCheckHtml() {
   const count = m => c.swings.filter(s => s.manager === m).length + c.gone_hospitals.filter(g => g.manager === m).length + c.items.filter(i => i.manager === m).length;
   const kinds = [["", "전체"], ["missing", "빠진 품목"], ["new", "처음 나온 품목"], ["up", "급증"], ["down", "급감"]];
   const pct = p => p == null ? "신규" : `${p > 0 ? "+" : ""}${p}%`;
-  const sub = (title, list) => list.length ? `<div class="sub" style="margin-top:4px">${title}: ${list.map(d => `${esc(d.name)} ${won(d.before)} → ${won(d.after)}`).join(" · ")}</div>` : "";
+  const mon = m => `${+m.slice(5)}월`;
+  const heads = months => months.map((m, i) => `<th class="num ${i === months.length - 1 ? "cur" : ""}">${mon(m)}${i === months.length - 1 ? "(이번달)" : ""}</th>`).join("");
+  const rxm = c.rx_shown, last = rxm.length - 1;
+  // 달 칸: 값이 있으면 값, 없고 작업 엑셀에 통계없음·이월이면 그 말. 이번 달이 비면 '처방없음'.
+  const why = found => [...new Set((found || []).map(s => s.status).filter(s => s === "통계없음" || s === "통계이월"))].join("·");
+  const cells = (flow, status, fmt) => flow.map((v, i) => {
+    const w = why(status && status[i]);
+    if (v) return `<td class="num fl ${i === flow.length - 1 ? "cur" : ""}">${fmt(v)}${w ? `<div class="sub">${esc(w)}</div>` : ""}</td>`;
+    if (w) return `<td class="num ${i === flow.length - 1 ? "cur" : ""}"><span class="tag">${esc(w)}</span></td>`;
+    return i === flow.length - 1 ? `<td class="num nopx">${mon(rxm[last])} 처방없음</td>` : `<td class="num fl z">0</td>`;
+  }).join("");
+  const nowStatus = found => (found || []).length ? found.map(s => `<span class="tag" title="${esc(s.note)}">${esc(s.pharma)} ${esc(s.status)}</span>`).join(" ") + found.filter(s => s.note).map(s => `<div class="sub">${esc(s.note)}</div>`).join("") : `<span class="sub">${c.status_ready ? "작업 엑셀에 없음" : "작업 엑셀 없음"}</span>`;
+
   const swings = c.swings.filter(s => mine(s.manager));
-  const swing = swings.length ? `<div class="tscroll"><table><tr><th>담당자</th><th>${esc(c.previous)}</th><th>${esc(c.current)}</th><th>차이</th></tr>${swings.map(s => `<tr class="alertrow"><td><b>${esc(s.manager)}</b>${sub("거래처", s.hospitals)}${sub("제조사", s.makers)}</td><td class="num">${won(s.before)}</td><td class="num">${won(s.after)}</td><td class="num"><b class="${s.change > 0 ? "up" : "down"}">${s.change > 0 ? "+" : ""}${won(s.change)} (${pct(s.percent)})</b></td></tr>`).join("")}</table></div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+  const driver = (key, d) => `<tr class="mkitem" data-mkof="${esc(key)}" ${rxOpen.has(key) ? "" : "hidden"}><td>${esc(d.name)}</td>${d.flow.map((v, i) => `<td class="num fl ${v ? "" : "z"} ${i === d.flow.length - 1 ? "cur" : ""}">${won(v)}</td>`).join("")}<td class="num">${delta(d.before, d.after)}</td></tr>`;
+  const swing = swings.length ? rxTable(`<th>담당자 <small>누르면 거래처·제조사</small></th>${heads(c.settle_shown)}<th class="num">${mon(c.previous)} 대비</th>`, swings.flatMap(s => {
+    const k = "sw:" + s.manager;
+    return [`<tr class="mkrow" data-mk="${esc(k)}"><td><span class="mkarrow">${rxOpen.has(k) ? "▾" : "▸"}</span> <b>${esc(s.manager)}</b></td>${s.flow.map((v, i) => `<td class="num fl ${v ? "" : "z"} ${i === s.flow.length - 1 ? "cur" : ""}">${won(v)}</td>`).join("")}<td class="num">${delta(s.before, s.after)}</td></tr>`,
+      ...s.hospitals.map(d => driver(k, {...d, name: "거래처 · " + d.name})), ...s.makers.map(d => driver(k, {...d, name: "제조사 · " + d.name}))];
+  })) : `<div style="color:var(--ok)">없음 ✔</div>`;
+
   const gh = c.gone_hospitals.filter(g => mine(g.manager));
-  const hosp = gh.length ? `<div class="tscroll"><table><tr><th></th><th>담당자</th><th>병원</th><th>연속</th><th>월평균</th></tr>${gh.map(g => `<tr class="${g.alert ? "alertrow" : ""}"><td>${g.alert ? "<b class='up'>!!</b>" : ""}</td><td>${esc(g.manager)}</td><td>${esc(g.hospital)}</td><td class="num">${g.months}개월</td><td class="num">${won(g.average)}</td></tr>`).join("")}</table></div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+  const explained = gh.filter(g => g.explained).length;
+  const hosp = gh.length ? rxTable(`<th></th><th>담당자</th><th>병원 <small>누르면 제조사별</small></th>${heads(rxm)}<th class="num">월평균</th><th>${mon(rxm[last])} 통계 상태</th>`, gh.flatMap(g => {
+    const k = `gh:${g.manager}:${g.hospital}`;
+    return [`<tr class="mkrow ${g.explained ? "" : "alertrow redrow"}" data-mk="${esc(k)}"><td>${g.alert && !g.explained ? "<b class='up'>!!</b>" : ""}</td><td>${esc(g.manager)}</td><td><span class="mkarrow">${rxOpen.has(k) ? "▾" : "▸"}</span> ${esc(g.hospital)}</td>${cells(g.flow, g.status, won)}<td class="num">${won(g.average)}</td><td>${nowStatus(g.status[last])}</td></tr>`,
+      ...g.makers.map(m => `<tr class="mkitem" data-mkof="${esc(k)}" ${rxOpen.has(k) ? "" : "hidden"}><td></td><td></td><td class="maker">${esc(m.name)}</td>${cells(m.flow, m.status, won)}<td></td><td></td></tr>`)];
+  })) : `<div style="color:var(--ok)">없음 ✔</div>`;
+
   const its = c.items.filter(i => mine(i.manager) && (!TOTKIND || i.kind === TOTKIND));
-  const qty = i => i.kind === "new" ? `0 → ${num(i.after)}` : `${num(i.before)} → ${num(i.after)}${i.percent != null && i.kind !== "missing" ? ` <span class="${i.percent > 0 ? "up" : "down"}">(${pct(i.percent)})</span>` : ""}`;
-  const item = its.length ? `<div class="tscroll" style="max-height:560px;overflow:auto"><table><tr><th></th><th>종류</th><th>담당자</th><th>병원</th><th>품목</th><th>제조사</th><th>수량 (직전 → 이번)</th><th>월 규모</th><th>비고</th></tr>${its.map(i => `<tr class="${i.alert ? "alertrow" : ""}"><td>${i.alert ? "<b class='up'>!!</b>" : ""}</td><td>${esc(i.label)}</td><td>${esc(i.manager)}</td><td>${esc(i.hospital)}</td><td>${esc(i.product)}</td><td class="maker">${esc(i.maker)}</td><td class="num">${qty(i)}</td><td class="num">${won(i.scale)}</td><td class="sub">${esc(i.note)}</td></tr>`).join("")}</table></div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+  const sibRow = (i, s, extra) => `<tr class="mkitem"><td></td><td></td><td></td><td>↳ ${esc(s.product)}</td>${s.flow.map((v, n) => `<td class="num fl ${v ? "" : "z"} ${n === s.flow.length - 1 ? "cur" : ""}">${num(v)}</td>`).join("")}${extra}</tr>`;
+  const itemRow = money => i => {
+    const red = i.alert && !i.explained;
+    const remarks = i.remarks.map(m => `<div class="sub">비고(${mon(m.month)}): ${esc(m.text)}</div>`).join("");
+    return `<tr class="${red ? "alertrow redrow" : ""}"><td>${red ? "<b class='up'>!!</b>" : ""}</td><td>${esc(i.label)}${i.percent != null && (i.kind === "up" || i.kind === "down") ? ` <span class="${i.percent > 0 ? "up" : "down"}">(${pct(i.percent)})</span>` : ""}</td><td>${esc(i.hospital)}<div class="sub">${esc(i.manager)}</div></td><td style="max-width:280px;overflow-wrap:anywhere">${esc(i.product)}<div class="sub">${esc(i.maker)} · 월 ${won(i.scale)}${i.note ? ` · ${esc(i.note)}` : ""}</div>${remarks}</td>${cells(i.flow, i.status, num)}${money ? `<td class="num">${i.change > 0 ? "+" : ""}<span class="${i.change > 0 ? "up" : "down"}">${won(i.change)}</span></td>` : ""}</tr>` + i.siblings.map(s => sibRow(i, s, money ? "<td></td>" : "")).join("");
+  };
+  const itemHead = `<th></th><th>종류</th><th><span data-sk="main">병원</span> · <span data-sk="sub">담당자</span></th><th><span data-sk="main">품목</span> · <span data-sk="sub">제조사</span></th>${heads(rxm)}`;
+  const gone = its.filter(i => i.kind === "missing" || i.kind === "new"), moved = its.filter(i => i.kind === "up" || i.kind === "down");
+  const goneBox = gone.length ? `<div style="max-height:560px;overflow:auto">${rxTable(itemHead, gone.map(itemRow(false)))}</div>` : `<div style="color:var(--ok)">없음 ✔</div>`;
+  const movedBox = moved.length ? `${rxTable(itemHead + `<th class="num">금액 증감</th>`, moved.map(itemRow(true)))}` : `<div style="color:var(--ok)">없음 ✔</div>`;
+  // 담당자 합계: 처방월 전체 금액 + 아래 거래처별 목록의 급증·급감 건수와 금액 증감
+  const side = (name, kind) => { const l = c.items.filter(i => i.manager === name && i.kind === kind); return {n: l.length, sum: l.reduce((a, i) => a + i.change, 0)}; };
+  const sideCell = (o, cls) => `<td class="num">${o.n ? `<span class="${cls}">${o.sum > 0 ? "+" : ""}${won(o.sum)}</span><div class="sub">${o.n}건</div>` : `<span class="sub">0건</span>`}</td>`;
+  const totals = c.manager_totals.filter(t => mine(t.manager));
+  const totalBox = totals.length ? rxTable(`<th>담당자</th>${heads(rxm)}<th class="num">${mon(c.rx_previous)} 대비</th><th class="num">급증 합계</th><th class="num">급감 합계</th>`, totals.map(t => `<tr><td><b>${esc(t.manager)}</b></td>${t.flow.map((v, i) => `<td class="num fl ${v ? "" : "z"} ${i === t.flow.length - 1 ? "cur" : ""}">${won(v)}</td>`).join("")}<td class="num">${delta(t.flow[t.flow.length - 2], t.flow[t.flow.length - 1])}</td>${sideCell(side(t.manager, "up"), "up")}${sideCell(side(t.manager, "down"), "down")}</tr>`)) : `<div style="color:var(--ok)">없음 ✔</div>`;
+  const trulyGone = gone.filter(i => i.kind === "missing" && !i.other_strength && !i.explained).length;
   const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   return `<div class="card"><h3>오류 확인 <small>금액은 정산월 ${esc(c.previous)} → ${esc(c.current)} · 병원·품목은 처방월 ${esc(c.rx_previous)} → ${esc(c.rx_current)} · 전체 ${won(c.total_before)} → ${won(c.total_after)}</small></h3>
     <div class="sub">원인은 자료만으로 알 수 없습니다 — 누락인지 처방 변경인지는 확인이 필요합니다. 병원·품목은 월 규모 ${won(c.min_amount)} 이상만 보이고, 작아서 숨긴 것이 ${c.hidden}건 있습니다.</div>
     <div class="row" style="margin-top:8px"><span class="sub">담당자</span>${sel("totMgr", [["", `전체 (${people.length}명)`], ...people.map(p => [p, `${p} (${count(p)})`])], TOTMGR)}
     <span class="sub">품목 종류</span>${sel("totKind", kinds, TOTKIND)}</div></div>
-    <div class="card"><h3>급변 담당자 ${swings.length} <small>직전 정산월 대비 ±${c.threshold}% 이상 · 기준 안쪽 ${c.stable}명</small></h3>${swing}</div>
-    <div class="card"><h3>빠진 병원 ${gh.length} <small>최근 4개월 안에 있었는데 이번 처방월에 없음 · !! 직전 ${c.streak}개월 연속</small></h3>${hosp}</div>
-    <div class="card"><h3>품목 ${its.length} <small>빠진·처음 나온·급증·급감(직전 처방월 대비 수량 ±${c.threshold}%) · !! 빠진 품목이 직전 ${c.streak}개월 연속</small></h3>${item}</div>`;
+    <div class="card"><h3>급변 담당자 ${swings.length} <small>정산월 금액 · 직전 정산월 대비 ±${c.threshold}% 이상 · 기준 안쪽 ${c.stable}명</small></h3>${swing}</div>
+    <div class="card"><h3>빠진 병원 ${gh.length} <small>최근 4개월 안에 있었는데 이번 처방월에 없음 · !! 직전 ${c.streak}개월 연속${explained ? ` · 통계없음·이월로 표시된 ${explained}곳은 아래쪽` : ""} · 수량·금액은 처방월 기준</small></h3>${hosp}</div>
+    <div class="card"><h3>빠진·처음 나온 품목 ${gone.length} <small>달 칸은 수량 · 어느 용량도 없는 빠진 품목 ${trulyGone}건이 위쪽 · 다른 용량이 있는 것은 아래 ↳ 줄에 함께 표시 · !! 직전 ${c.streak}개월 연속</small></h3>${goneBox}</div>
+    <div class="card"><h3>담당자별 급증·급감 <small>처방월 금액 합계 · 증감이 큰 순 · 급증·급감 합계는 아래 거래처별 품목의 금액 증감을 더한 것</small></h3>${totalBox}</div>
+    <div class="card"><h3>거래처별 급증·급감 ${moved.length} <small>직전 처방월 대비 수량 ±${c.threshold}% · 금액 변화가 큰 순</small></h3>${movedBox}</div>`;
 }
 document.addEventListener("click", async e => {
   const assign = e.target.closest("[data-totassign]");
@@ -779,15 +886,54 @@ document.addEventListener("click", async e => {
       entries.push(m.kind === "item" ? {kind: "item", code: m.code, product: m.product, manager} : {kind: "client", biz: m.biz, name: m.hospital, manager});
     });
     if (!entries.length) { toast("저장할 담당자를 먼저 적어 주세요", 5000); return; }
-    onTotalStart(); onTotalResult(await call("total_assign", entries)); return;
+    onTotalStart(totBuilding); onTotalResult(await call("total_assign", entries)); return;
+  }
+  if (e.target.closest("[data-totcancel]") && !totBusy) { onTotalResult(await call("total_cancel")); return; }
+  if (e.target.closest("[data-totapply]") && !totBusy) {
+    const keys = [...document.querySelectorAll("[data-totkey]:checked")].map(c => c.dataset.totkey);
+    onTotalStart(totBuilding); onTotalResult(await call("total_apply", keys)); return;
   }
   const pick = e.target.closest("[data-totpick]"), open = e.target.closest("[data-totopen]");
   if (open) { const r = await call("total_open", open.dataset.totopen); if (!r.ok) toast(r.error, 6000); return; }
   if (!pick || totBusy) return;
   const path = await call("total_pick_path");
   if (!path) return;
-  onTotalStart(); onTotalResult(await call("total_run", path, false));
+  onTotalStart(); onTotalResult(await call("total_run", path));
 });
+/* ---------- 전체 통계 비교의 표 정렬: 열 제목을 누르면 오름차순 ↔ 내림차순. 필터를 바꿔 다시 그려도 유지 ---------- */
+const TOTSORT = {};                                       // 카드 제목 → {col, sub, dir}
+const totSortKey = table => table.closest(".card").querySelector("h3").firstChild.textContent.replace(/[0-9]/g, "").trim();
+function totCellValue(td, sub) {
+  if (!td) return "";
+  if (sub) return (td.querySelector(".sub")?.textContent || "").split(" · ")[0].trim();
+  const own = [...td.childNodes].filter(n => !(n.classList && n.classList.contains("sub"))).map(n => n.textContent).join("").trim();
+  if (!td.classList.contains("num")) return own.replace(/^[▸▾]\s*/, "");
+  const n = parseFloat((own.split("→").pop().match(/[+-]?[\d,]+(\.\d+)?/) || ["0"])[0].replace(/,/g, ""));
+  return /처방없음/.test(own) ? 0 : n || 0;
+}
+function totSort(table) {
+  const rule = TOTSORT[totSortKey(table)];
+  if (!rule) return;
+  const [head, ...rows] = table.rows, groups = [];
+  rows.forEach(r => { if (r.classList.contains("mkitem") && groups.length) groups[groups.length - 1].push(r); else groups.push([r]); });   // 펼침 줄은 윗줄을 따라간다
+  const value = g => totCellValue(g[0].cells[rule.col], rule.sub);
+  groups.sort((a, b) => {
+    const x = value(a), y = value(b);
+    return rule.dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko", {numeric: true}));
+  });
+  groups.forEach(g => g.forEach(r => head.parentNode.appendChild(r)));
+  [...head.cells].forEach((th, i) => th.dataset.dir = i === rule.col ? (rule.dir > 0 ? "▲" : "▼") : "");
+}
+function totSortAll() { document.querySelectorAll(".rx .card table").forEach(totSort); }
+document.addEventListener("click", e => {
+  const th = e.target.closest(".rx .card th");
+  if (!th || tab !== "tot" || e.target.tagName === "INPUT" || th.querySelector("input")) return;
+  const table = th.closest("table"), key = totSortKey(table), old = TOTSORT[key];
+  const sub = e.target.closest("[data-sk]")?.dataset.sk === "sub";
+  TOTSORT[key] = {col: th.cellIndex, sub, dir: old && old.col === th.cellIndex && old.sub === sub ? -old.dir : 1};
+  totSort(table);
+});
+
 /* ---------- 통계 비교 (입력 화면 캡처 ↔ 과거 처방) ---------- */
 let RX = null, rxBusy = false;
 let RXHIST = [], RXVIEW = null;                          // 저장된 기록 목록 / 지금 불러 보고 있는 기록

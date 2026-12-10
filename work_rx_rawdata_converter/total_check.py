@@ -27,6 +27,7 @@ THRESHOLD = 0.30                # 직전 달 대비 이 비율 이상 달라지�
 RECENT = compare.RECENT         # 이 기간(달) 안에 있었는데 이번에 없으면 빠진 것
 STREAK = compare.STREAK         # 직전 이 만큼 연속 있었으면 !!
 MIN_AMOUNT = 100_000            # 병원·품목은 월 규모가 이 금액 이상일 때만 보인다
+SHOWN = 4                       # 화면에 달별로 보여 주는 개월 수(이번 달 포함, 통계 비교 탭과 같게)
 TOP = 5                         # 급변 담당자의 원인으로 보이는 거래처·제조사 수
 NO_MANAGER = "(담당자 없음)"
 UNKNOWN = "(제조사 모름)"
@@ -41,6 +42,8 @@ class Swing:
     after: float
     drivers_hospital: list = field(default_factory=list)       # (이름, 직전, 이번) 변화가 큰 순
     drivers_maker: list = field(default_factory=list)
+    flow: list = field(default_factory=list)                   # settle_shown 순서의 금액
+    driver_flows: dict = field(default_factory=dict)           # {(drivers_… 이름, 거래처·제조사 이름): 금액 목록}
 
     @property
     def change(self):
@@ -59,6 +62,8 @@ class Gone:
     average: float = 0.0
     months: int = 0                 # 직전부터 거꾸로 이어서 있었던 달 수
     alert: bool = False             # 직전 STREAK 달 연속
+    flow: list = field(default_factory=list)                   # rx_shown 순서의 금액
+    makers: list = field(default_factory=list)                 # (제조사, rx_shown 순서의 금액)
 
 
 @dataclass
@@ -74,6 +79,11 @@ class ItemFlag:
     scale: float = 0.0              # 월 규모(금액)
     alert: bool = False             # 빠진 품목: 직전 STREAK 달 연속
     note: str = ""
+    flow: list = field(default_factory=list)                   # rx_shown 순서의 수량
+    change: float = 0.0                                        # 이번 처방월 금액 − 직전 처방월 금액
+    siblings: list = field(default_factory=list)               # 같은 병원·제조사의 같은 약 다른 용량 (품목, rx_shown 순서의 수량)
+    other_strength: bool = False                               # 빠진 품목인데 이번 달에 다른 용량은 있음
+    remarks: list = field(default_factory=list)                # 처방전 비고 (처방월, 글)
 
     @property
     def percent(self):
@@ -95,6 +105,7 @@ class Check:
     stable: int = 0                                            # 기준 안쪽인 담당자 수
     gone_hospitals: list = field(default_factory=list)
     items: list = field(default_factory=list)                  # ItemFlag
+    manager_totals: list = field(default_factory=list)         # (담당자, rx_shown 순서의 전체 금액)
     hidden: int = 0                                            # 월 규모가 작아 보이지 않은 병원·품목
     note: str = ""
 
@@ -106,7 +117,7 @@ def latest_sheet(names):
 
 _WANT = {"month": "정산월", "rx": "처방월", "manager": "영업담당자", "hospital": "거래처", "biz": "사업자등록번호",
          "maker": "제조사", "code": "보험코드", "product": "제품", "amount": "금액", "price": "단가",
-         "qty_out": "수량(원외)", "qty_in": "수량(원내)", "status": "처방전상태"}
+         "qty_out": "수량(원외)", "qty_in": "수량(원내)", "status": "처방전상태", "note": "처방전 비고"}
 
 
 def load_rows(path, sheet=None):
@@ -119,25 +130,30 @@ def load_rows(path, sheet=None):
         ws = wb[sheet]
         ws.reset_dimensions()
         rows = ws.iter_rows(values_only=True)
-        header = [reader._key(h) for h in next(rows)]
-        at = {k: header.index(reader._key(v)) for k, v in _WANT.items() if reader._key(v) in header}
-        for need in ("month", "rx", "manager", "hospital", "amount"):
-            if need not in at:
-                raise ValueError(f"'{sheet}' 시트에 '{_WANT[need]}' 열이 없습니다.")
-        out = []
-        for r in rows:
-            get = lambda k: r[at[k]] if k in at and at[k] < len(r) else None
-            month, rx, amount = month_text(get("month")), month_text(get("rx")), number(get("amount"))
-            if not month or not rx or amount is None:
-                continue
-            out.append(dict(month=month, rx=rx, manager=text(get("manager")) or NO_MANAGER, hospital=text(get("hospital")),
-                            biz=biz_number(get("biz")), maker=text(get("maker")) or UNKNOWN,
-                            code=insurance_code(get("code")), product=text(get("product")), amount=amount,
-                            price=number(get("price")), qty_out=number(get("qty_out")), qty_in=number(get("qty_in")),
-                            status=text(get("status"))))
-        return sheet, out
+        return sheet, rows_of(next(rows), rows, sheet)
     finally:
         wb.close()
+
+
+def rows_of(header_row, rows, sheet):
+    """머리글 줄과 데이터 줄들 → 줄 목록 [dict]."""
+    header = [reader._key(h) for h in header_row]
+    at = {k: header.index(reader._key(v)) for k, v in _WANT.items() if reader._key(v) in header}
+    for need in ("month", "rx", "manager", "hospital", "amount"):
+        if need not in at:
+            raise ValueError(f"'{sheet}' 시트에 '{_WANT[need]}' 열이 없습니다.")
+    out = []
+    for r in rows:
+        get = lambda k: r[at[k]] if k in at and at[k] < len(r) else None
+        month, rx, amount = month_text(get("month")), month_text(get("rx")), number(get("amount"))
+        if not month or not rx or amount is None:
+            continue
+        out.append(dict(month=month, rx=rx, manager=text(get("manager")) or NO_MANAGER, hospital=text(get("hospital")),
+                        biz=biz_number(get("biz")), maker=text(get("maker")) or UNKNOWN,
+                        code=insurance_code(get("code")), product=text(get("product")), amount=amount,
+                        price=number(get("price")), qty_out=number(get("qty_out")), qty_in=number(get("qty_in")),
+                        status=text(get("status")), note=text(get("note"))))
+    return out
 
 
 def _hospital_key(r):
@@ -176,6 +192,11 @@ def _swings(rows, res):
                     by[name_of(r)][0 if r["month"] == prev else 1] += r["amount"]
             top = sorted(by.items(), key=lambda kv: -abs(kv[1][1] - kv[1][0]))[:TOP]
             setattr(sw, attr, [(n, b, a) for n, (b, a) in top if a != b])
+            for n, _, _ in getattr(sw, attr):
+                sw.driver_flows[(attr, n)] = [sum(r["amount"] for r in rows if r["manager"] == sw.manager
+                                                  and name_of(r) == n and r["month"] == m) for m in res.months[-SHOWN:]]
+        sw.flow = [sum(r["amount"] for r in rows if r["manager"] == sw.manager and r["month"] == m)
+                   for m in res.months[-SHOWN:]]
     res.swings = sorted(flagged, key=lambda s: -abs(s.change))
 
 
@@ -204,7 +225,14 @@ def _gone_hospitals(rows, rx_months, res):
         if avg < MIN_AMOUNT:
             res.hidden += 1
             continue
-        res.gone_hospitals.append(Gone(key[0], name[key], avg, run, run >= STREAK))
+        shown = rx_months[-SHOWN:]
+        makers = defaultdict(lambda: defaultdict(float))
+        for r in rows:
+            if (r["manager"], _hospital_key(r)) == key and r["rx"] in shown:
+                makers[r["maker"]][r["rx"]] += r["amount"]
+        res.gone_hospitals.append(Gone(key[0], name[key], avg, run, run >= STREAK, [by.get(m, 0.0) for m in shown],
+                                       sorted(((k, [v.get(m, 0.0) for m in shown]) for k, v in makers.items()),
+                                              key=lambda kv: -sum(kv[1]))))
     res.gone_hospitals.sort(key=lambda g: (not g.alert, -g.average))
 
 
@@ -220,13 +248,39 @@ def _items(rows, lines, rx_months, res):
         qty[(x.biz, x.code, x.rx_month)] += (x.qty_out or 0) + (x.qty_in or 0)
         amount[(x.biz, x.code, x.rx_month)] += x.amount
     flags = []
+    shown = rx_months[-SHOWN:]
+    about = {}                                           # (병원, 보험코드) → (제품, 제조사), 가장 늦은 처방월 것
+    for x in sorted(lines, key=lambda x: x.rx_month):
+        about[(x.biz, x.code)] = (x.product, x.maker)
+    remarks = defaultdict(list)
+    for r in sorted(rows, key=lambda r: r["rx"]):
+        pair, note = (_hospital_key(r), r["code"]), (r["rx"], r.get("note", ""))
+        if note[1] and note[0] in shown and note not in remarks[pair]:
+            remarks[pair].append(note)
+
+    def flow_of(biz, code):
+        return [qty.get((biz, code, m), 0.0) for m in shown]
+
+    def siblings(biz, code):
+        product, maker = about.get((biz, code), ("", ""))
+        name = compare.base_name(product)
+        return sorted(((p, flow_of(b, c)) for (b, c), (p, mk) in about.items()
+                       if b == biz and c != code and mk == maker and name and compare.base_name(p) == name
+                       and any(flow_of(b, c))), key=lambda s: s[0])
 
     def add(kind, biz, item, scale, **kw):
         if scale < MIN_AMOUNT:
             res.hidden += 1
             return
-        flags.append(ItemFlag(kind, manager.get((biz, item.code), NO_MANAGER), hospital_name[biz], item.code,
-                              item.product or item.code, item.maker, scale=scale, **kw))
+        flag = ItemFlag(kind, manager.get((biz, item.code), NO_MANAGER), hospital_name[biz], item.code,
+                        item.product or item.code, item.maker, scale=scale, flow=flow_of(biz, item.code),
+                        change=amount.get((biz, item.code, cur), 0.0) - amount.get((biz, item.code, base), 0.0),
+                        remarks=remarks.get((biz, item.code), []), **kw)
+        if kind in ("missing", "new"):
+            flag.siblings = siblings(biz, item.code)
+        if kind == "missing" and any(f[-1] for _, f in flag.siblings):
+            flag.other_strength, flag.alert = True, False
+        flags.append(flag)
 
     hospital_name = {x.biz: x.hospital for x in lines}
     for biz in sorted({x.biz for x in lines if x.rx_month == cur}):
@@ -246,8 +300,9 @@ def _items(rows, lines, rx_months, res):
             item.maker = next((x.maker for x in lines if x.biz == biz and x.code == code and x.maker), "")
             add("up" if after > before else "down", biz, item, max(avg, amount.get((biz, code, cur), 0.0)),
                 before=before, after=after, note=over.get(code, ""))
-    order = {"missing": 0, "up": 1, "down": 2, "new": 3}
-    res.items = sorted(flags, key=lambda f: (order[f.kind], not f.alert, -f.scale))
+    # 정말 빠진 것 → 처음 나온 것 → 다른 용량이 있는 것, 급증·급감은 금액 변화가 큰 순
+    group = lambda f: 2 if f.other_strength else {"missing": 0, "new": 1}.get(f.kind, 3)
+    res.items = sorted(flags, key=lambda f: (group(f), not f.alert, -(abs(f.change) if group(f) == 3 else f.scale)))
 
 
 def check(rows, sheet=""):
@@ -262,6 +317,11 @@ def check(rows, sheet=""):
     res.total_before = sum(r["amount"] for r in rows if r["month"] == res.previous)
     res.total_after = sum(r["amount"] for r in rows if r["month"] == res.current)
     _swings(rows, res)
+    totals = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        totals[r["manager"]][r["rx"]] += r["amount"]
+    res.manager_totals = sorted(((m, [by.get(x, 0.0) for x in rx_months[-SHOWN:]]) for m, by in totals.items()
+                                 if any(by.get(x) for x in rx_months[-2:])), key=lambda t: -abs(t[1][-1] - t[1][-2]))
     _gone_hospitals(rows, rx_months, res)
     _items(rows, _lines(rows), rx_months, res)
     return res
@@ -278,16 +338,25 @@ def to_dict(res):
     return dict(
         sheet=res.sheet, months=res.months, rx_months=res.rx_months, current=res.current, previous=res.previous,
         rx_current=res.rx_current, rx_previous=res.rx_previous, note=res.note,
+        rx_shown=res.rx_months[-SHOWN:], settle_shown=res.months[-SHOWN:],
         total_before=res.total_before, total_after=res.total_after, stable=res.stable, hidden=res.hidden,
         threshold=round(THRESHOLD * 100), streak=STREAK, min_amount=MIN_AMOUNT,
+        manager_totals=[dict(manager=m, flow=f) for m, f in res.manager_totals],
         swings=[dict(manager=s.manager, before=s.before, after=s.after, change=s.change, percent=pct(s.percent),
-                     hospitals=[dict(name=n, before=b, after=a) for n, b, a in s.drivers_hospital],
-                     makers=[dict(name=n, before=b, after=a) for n, b, a in s.drivers_maker]) for s in res.swings],
-        gone_hospitals=[dict(manager=g.manager, hospital=g.hospital, average=g.average, months=g.months, alert=g.alert)
+                     flow=s.flow,
+                     hospitals=[dict(name=n, before=b, after=a, flow=s.driver_flows.get(("drivers_hospital", n), []))
+                                for n, b, a in s.drivers_hospital],
+                     makers=[dict(name=n, before=b, after=a, flow=s.driver_flows.get(("drivers_maker", n), []))
+                             for n, b, a in s.drivers_maker]) for s in res.swings],
+        gone_hospitals=[dict(manager=g.manager, hospital=g.hospital, average=g.average, months=g.months, alert=g.alert,
+                             flow=g.flow, makers=[dict(name=n, flow=f) for n, f in g.makers])
                         for g in res.gone_hospitals],
-        items=[dict(kind=f.kind, label=KIND_LABEL[f.kind], manager=f.manager, hospital=f.hospital, code=f.code,
+        items=[dict(kind=f.kind, label="다른 용량 있음" if f.other_strength else KIND_LABEL[f.kind],
+                    change=f.change, other_strength=f.other_strength,
+                    siblings=[dict(product=p, flow=q) for p, q in f.siblings],
+                    remarks=[dict(month=m, text=t) for m, t in f.remarks], manager=f.manager, hospital=f.hospital, code=f.code,
                     product=f.product, maker=f.maker, before=f.before, after=f.after, percent=pct(f.percent),
-                    scale=f.scale, alert=f.alert, note=f.note) for f in res.items])
+                    scale=f.scale, alert=f.alert, note=f.note, flow=f.flow) for f in res.items])
 
 
 def report(res):

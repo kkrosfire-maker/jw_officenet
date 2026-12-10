@@ -21,8 +21,7 @@ import managers
 import reader
 from reader import text
 
-HERE = Path(__file__).resolve().parent
-TOTAL_DIR = HERE / "전체통계"
+TOTAL_DIR = reader.HOME / "전체통계"
 TOTAL_FILE = TOTAL_DIR / "전체통계_통합.xlsx"
 BACKUP_NAME = "백업"                                   # 통합 파일 옆의 폴더
 BACKUP_KEEP = 5
@@ -32,6 +31,7 @@ MANAGER_HEADER = "영업담당자"
 PIVOT_ROWS = ("영업담당자", "정산처", "제품")        # 앞의 둘은 접어 둔다
 PIVOT_COL = "정산월"
 PIVOT_VALUE = "금액"
+MONTHS = 4                                             # 월 시트·피벗에 넣는 최근 정산월 수
 _SHEET = re.compile(r"^\d{2}\.\d{2}$")
 
 
@@ -116,8 +116,16 @@ def _missing(x, count, amount):
     return Missing("client", x.issue, ln.hospital, biz_text(ln.biz), count=count, amount=amount)
 
 
-def prepare(raw_path, book=None, sheet_name=None):
-    """rawdata → 통합 시트에 넣을 내용. 파일은 건드리지 않는다."""
+def _settle_month(x):
+    """정산월. 없으면 처방월의 다음 달."""
+    if x.input_month:
+        return x.input_month
+    y, m = map(int, x.rx_month.split("-"))
+    return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
+
+
+def prepare(raw_path, book=None, sheet_name=None, months=MONTHS):
+    """rawdata → 통합 시트에 넣을 내용(최근 정산월 months 개, None 이면 전부). 파일은 건드리지 않는다."""
     raw_path = Path(raw_path)
     book = book or managers.load()
     data = reader.read(raw_path)
@@ -126,6 +134,11 @@ def prepare(raw_path, book=None, sheet_name=None):
     if reader._key(MANAGER_HEADER) not in keys:
         raise TotalStatsError(f"'{MANAGER_HEADER}' 열을 찾지 못했습니다. (파일의 머리글: {', '.join(text(h) for h in header if h)})")
     col = keys.index(reader._key(MANAGER_HEADER))
+    if months:
+        keep = set(sorted({_settle_month(x) for x in data.lines})[-months:])
+        old = {x.row for x in data.lines if _settle_month(x) not in keep}
+        data.lines = [x for x in data.lines if x.row not in old]
+        body = [(n, row) for n, row in body if n not in old]
 
     linked = {x.line.row: x for x in managers.link(data.lines, book)}
     rows, changed = [], 0
@@ -250,6 +263,8 @@ def _pivot(wb, src_ws, n, width):
         pt = ps.api.PivotTables(1)
         pt.ChangePivotCache(cache)
     pt.RefreshTable()
+    pt.PivotFields(PIVOT_COL).AutoSort(1, PIVOT_COL)      # 월은 왼쪽이 과거, 오른쪽이 최신
+    pt.SaveData = True      # 원본 데이터를 파일에 함께 저장해야 열자마자 펼치기가 된다(끄면 '원본 데이터 없이 저장되었습니다' 경고)
     _collapse(pt)
     ps.activate()
     return created

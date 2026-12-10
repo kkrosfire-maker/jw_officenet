@@ -20,11 +20,12 @@
   (읽기·비교 규칙은 그쪽에만). 넣은 캡처는 창이 열린 동안만 기억, rawdata·담당자 파일 위치는 `compare.json`.
   창에 놓은 그림은 이 탭이 열려 있을 때만 캡처로 받고, 다른 탭에서는 마감표로 읽는다.
   그쪽을 고치면 두 폴더의 시험을 돌리고 exe 를 다시 만든다(build.bat 의 --paths).
-- **total_tab** — '전체 통계 비교' 탭. `../work_rx_rawdata_converter/total_stats.py` 를 잇기만 한다(담당자 바꾸기·시트·피벗 규칙은 그쪽에만).
-  rawdata 를 넣으면 영업담당자(O열)를 담당자 기준의 정산담당자로 바꿔 통합 파일(`전체통계/전체통계_통합.xlsx`)에 `yy.mm` 시트로 쌓고
-  엑셀 피벗(`정산피벗`)의 원본을 그 시트로 옮긴다. 담당자를 못 찾은 거래처·품목은 비워 두고 화면에 알리며, 그 자리에서 담당자를 적어 기준 파일에 저장하고 같은 rawdata 를 다시 변환할 수 있다.
-  변환 뒤 `total_check` 로 급변(±30%)·빠진 병원·품목을 보여 준다. 피벗은 실제 Excel(xlwings)이 필요하다.
-  exe 는 build.bat 에 total_stats·xlwings 가 들어 있다.
+- **total_tab** — '전체 통계 비교' 탭. `../work_rx_rawdata_converter` 의 `baseline`·`total_stats`·`total_check` 를 잇기만 한다.
+  rawdata 를 넣으면 **기준 데이터**(`전체통계/기준데이터.xlsx`, 1년치)와 비교해 '값 다름'·'새로 추가'를 보여 주고, 체크해 확인한 것만 반영한다(비교만 할 때는 아무것도 바꾸지 않는다).
+  비교·반영 규칙은 `baseline` 에만 둔다. 새 파일에 없는 것은 지우지 않고 알리기만 한다.
+  반영하면 기준 데이터의 최근 4개월(정산월, `total_stats.MONTHS`)을 담당자 변환해 통합 파일(`전체통계/전체통계_통합.xlsx`)의 `yy.mm` 시트와 피벗(`정산피벗`)을 만든다. 오류 확인은 기준 데이터 전체를 본다. 담당자를 못 찾은 항목은 화면에서 적어 기준 파일에 저장한다.
+  오류 확인 화면은 '통계 비교' 탭처럼 최근 4개월(처방월, 급변 담당자는 정산월)을 달 칸으로 보여 준다. `total_status` 가 작업 엑셀의 통계없음·통계이월을 붙이고, 이번 처방월이 그 상태면 경고색 없이 뒤로 보낸다.
+  피벗은 실제 Excel(xlwings)이 필요하다. exe 는 build.bat 에 baseline·total_stats·xlwings 가 들어 있다.
 - **criteria** — '정산불가 기준' 탭(조회·검색만). 정산 대시보드의 `dashboard.json` 을 읽기만 하고 쓰지 않는다.
   기준표의 출처는 이 모듈만 안다.
 - 시험: `python -m unittest discover -s tests -t .` (실제 폴더를 보지 않도록 `JW_CLOSE_ROOT`·`SETTLEMENT_CHECKER_DIR` 를 임시 폴더로)

@@ -240,7 +240,7 @@ class DropRoutingTest(unittest.TestCase):
 
     def test_total_tab_takes_one_excel_as_rawdata(self):
         api = self.drop(False, ["a.png", "처방데이터_엑셀_1.xlsx"], total=True)
-        api.total_run.assert_called_once_with("처방데이터_엑셀_1.xlsx", False)
+        api.total_run.assert_called_once_with("처방데이터_엑셀_1.xlsx")
         api.set_work_file.assert_not_called()
         api.import_path.assert_not_called()
 

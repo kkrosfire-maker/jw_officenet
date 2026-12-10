@@ -11,7 +11,7 @@ import total_check
 
 def r(month, amount, manager="건스", hospital="가나의원", code="111111111", maker="제조", qty=None):
     return dict(month=month, rx=month, manager=manager, hospital=hospital, biz="", maker=maker,
-                code=code, product="약" + code, amount=amount, price=10.0,
+                code=code, product="약" + chr(0xAC00 + int(code) % 11000), amount=amount, price=10.0,
                 qty_out=amount / 10 if qty is None else qty, qty_in=0.0, status="등록")
 
 
@@ -33,6 +33,18 @@ class CheckTest(unittest.TestCase):
         by = {s.manager: s for s in total_check.check(rows).swings}
         self.assertIsNone(by["신규담당"].percent)
         self.assertAlmostEqual(by["건스"].percent, -0.4)
+
+    def test_other_strength_is_not_alerted(self):
+        def p(month, product, code, amount=200_000):
+            return dict(r(month, amount, code=code), product=product, note="삭제" if month == "2026-11" else "")
+        rows = [p(m, "도네필정10mg", "10") for m in MONTHS[:-1]]                  # 10mg 은 이번 달에 없음
+        rows += [p("2026-12", "도네필정5mg", "5")]                              # 5mg 은 있음
+        rows += [p(m, "파미클정250mg", "9") for m in MONTHS[:-1]]                # 다른 용량도 없음
+        items = [i for i in total_check.check(rows).items if i.kind == "missing"]
+        self.assertEqual([(i.code, i.other_strength, i.alert) for i in items], [("9", False, True), ("10", True, False)])
+        self.assertEqual([s[0] for s in items[1].siblings], ["도네필정5mg"])
+        self.assertEqual(items[1].remarks, [("2026-11", "삭제")])
+        self.assertEqual(items[1].change, -200_000)
 
     def test_gone_hospital_needs_min_amount(self):
         keep = [r(m, 1000, hospital="그대로", code="9") for m in MONTHS]

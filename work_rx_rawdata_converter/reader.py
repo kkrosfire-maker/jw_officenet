@@ -9,6 +9,7 @@ import contextlib
 import datetime
 import re
 import shutil
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -150,7 +151,18 @@ def _find_header(wb, mapping):
 
 
 RAW_PATTERN = "처방데이터_엑셀_*.xlsx"      # 내려받은 rawdata 이름. 뒤의 숫자는 받은 시각(yyyymmddhhmmss)
-RAW_DIR = Path(__file__).resolve().parent     # rawdata 를 모아 두는 곳(담당자 기준 파일과 같은 폴더)
+
+
+def _home():
+    """담당자 기준 파일·rawdata·통합 파일을 두는 폴더.
+    exe(work_settlement_checker/dist/*.exe)에서는 __file__ 이 닫으면 지워지는 임시 폴더라 exe 위치에서 찾는다."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parents[2] / "work_rx_rawdata_converter"
+    return Path(__file__).resolve().parent
+
+
+HOME = _home()
+RAW_DIR = HOME                              # rawdata 를 모아 두는 곳(담당자 기준 파일과 같은 폴더)
 
 
 def raw_files(folder=None):
