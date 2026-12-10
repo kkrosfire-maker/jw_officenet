@@ -33,6 +33,86 @@ def free_path(base, ext):
         except PermissionError:
             p = os.path.join(DESKTOP, f"{base}({n}){ext}"); n += 1
 
+def _parse_pdf(data):
+    import pdfplumber, io, re
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        text = "\n".join(p.extract_text() or "" for p in pdf.pages)
+
+    def last_find(pat):
+        ms = re.findall(pat, text)
+        return ms[-1].strip() if ms else ""
+
+    def parse_date(raw):
+        m = re.search(r'(\d{2,4})\s*년\s*(\d+)\s*월\s*(\d+)\s*일', raw)
+        if not m: return ""
+        y = "20" + m.group(1) if len(m.group(1)) == 2 else m.group(1)
+        return f"{y}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+
+    def norm_name(s):
+        # pdfplumber이 좁은 열에서 한글 사이에 공백을 삽입하는 경우 제거
+        return re.sub(r'(?<=[가-힣])\s+(?=[가-힣])', '', s.strip())
+
+    # 계약 종류: "임대료 선납"은 비상주 전용
+    is_virtual = "임대료 선납" in text or "비상주" in text
+
+    # 호실
+    room_m = re.search(r'([A-Z]\d{2,3}(?:\(\d+\))?)\s*호', text)
+    room = room_m.group(1) if room_m else ""
+
+    # 전화·이메일·사업자번호: 甲(전대인) 다음에 乙(전차인) 정보가 나오므로 마지막 값이 고객 것
+    phones = re.findall(r'(010[\s\-]?\d{4}[\s\-]?\d{4})', text)   # 계좌번호 오인 방지: 010 고정
+    phone  = phones[-1] if phones else ""
+    emails = re.findall(r'([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})', text)
+    email  = emails[-1] if emails else ""
+    # 사업자번호·법인/주민번호: 마지막 "상 호" 이후(= 乙 블록)만 본다. 개인은 사업자번호가 비어 있어 전체에서 찾으면 甲 것을 집어옴
+    sang = list(re.finditer(r'상\s*호\s', text))
+    tail = text[sang[-1].start():] if sang else text
+    biznos = re.findall(r'(\d{3}-\d{2}-\d{5})', tail)
+    bizNo  = biznos[-1] if biznos else ""
+    corpnos = re.findall(r'(\d{6}-\d{7})', tail)
+    corpNo = corpnos[-1] if corpnos else ""
+    is_corp = bool(re.search(r'법인\s*등록\s*번호\s*\d{6}-\d{7}', tail))
+
+    # 상호·대표: PDF에서 레이블이 "상 호", "대 표"처럼 띄워져 추출됨 → \s* 로 대응
+    # 개인은 "상 호 주민등록번호 …"(상호 칸 비어 있음), "대 표 홍길동 사업자등록번호"(번호 칸 비어 있음) 형태 → 라벨 앞에서 끊는다
+    LBL = r'(?:\s+|^)(?:사업자\s*등록\s*번호|법인\s*등록\s*번호|주민\s*등록\s*번호)'
+    def after_label(label):
+        ms = re.findall(label + r'\s+([^\n]*)', text)
+        v = re.split(LBL, ms[-1])[0] if ms else ""
+        return norm_name(v) if not re.match(LBL.replace(r'(?:\s+|^)', ''), v.strip()) else ""
+    company = after_label(r'상\s*호')
+    rep     = after_label(r'대\s*표')
+
+    # 주소: 마지막 "주 소" 항목이 고객(乙) 주소
+    addr_ms = re.findall(r'주\s*소\s+([^\n]+)', text)
+    addr    = addr_ms[-1].strip() if addr_ms else ""
+
+    # 날짜: 중복 제거 없이 순서 유지 → [0]=시작, [1]=종료, [-1]=작성일
+    date_strs = [d for raw in re.findall(r'\d{2,4}\s*년\s*\d+\s*월\s*\d+\s*일', text)
+                 for d in [parse_date(raw)] if d]
+    start = date_strs[0] if len(date_strs) > 0 else ""
+    end   = date_strs[1] if len(date_strs) > 1 else ""
+    sign  = date_strs[-1] if date_strs else ""
+
+    months_m = re.search(r'(\d+)\s*개월', text)
+    months = int(months_m.group(1)) if months_m else 12
+
+    r = dict(type="virtual" if is_virtual else "resident", corp=is_corp,
+             room=room, phone=phone, email=email, bizNo=bizNo, corpNo=corpNo,
+             rep=rep, company=company, addr=addr, start=start, end=end, sign=sign, months=months)
+
+    if is_virtual:
+        r["prepaid"] = "임대료 선납" in text
+    else:
+        payDay_m = re.search(r'매월\s*(\d+)\s*일', text)
+        r["payDay"] = payDay_m.group(1) if payDay_m else ""
+        fee_ms = re.findall(r'\(\s*\\\s*([\d,]+)\s*\)', text)   # ( \ 100,000 ) 형태
+        r["stdFee"]  = fee_ms[0].replace(",","") if len(fee_ms) > 0 else ""
+        r["discFee"] = fee_ms[1].replace(",","") if len(fee_ms) > 1 else ""
+        dep_m = re.search(r'보증금[^\n]*([\d,]+)', text)
+        r["deposit"] = dep_m.group(1).replace(",","") if dep_m else ""
+    return r
+
 ThreadingHTTPServer.allow_reuse_address = False   # Windows에서 중복 실행(포트 공유) 방지
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=HERE, **k)
@@ -68,7 +148,7 @@ class H(SimpleHTTPRequestHandler):
         if u.path in ("/api/room", "/api/room-check"):
             try:
                 st = roomlib.read_master()
-                if u.path == "/api/room": return self.reply(200, {"ok": True, "room": roomlib.next_room(st["rooms"], q.get("corp", ["0"])[0] == "1")})
+                if u.path == "/api/room": return self.reply(200, {"ok": True, "room": roomlib.next_room(st["active"])})
                 return self.reply(200, {"ok": True, "room": roomlib.resolve_room(q.get("room", [""])[0], st["active"])})
             except Exception as e:
                 return self.reply(200, {"ok": False, "error": "고객list 엑셀을 읽지 못했어요: " + str(e)})
@@ -97,6 +177,14 @@ class H(SimpleHTTPRequestHandler):
                 return self.reply(200, {"ok": False, "needPassword": True, "error": str(e)})
             except Exception as e:
                 return self.reply(200, {"ok": False, "error": "officeboard 처리 실패: " + str(e)})
+        if u.path == "/api/load-pdf":
+            try:
+                data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                return self.reply(200, dict(_parse_pdf(data), ok=True))
+            except ImportError:
+                return self.reply(200, {"ok": False, "error": "pdfplumber가 설치되지 않았어요. 설치.bat 을 다시 실행해 주세요."})
+            except Exception as e:
+                return self.reply(200, {"ok": False, "error": "PDF 읽기 실패: " + str(e)})
         if u.path not in ("/api/docx", "/api/pdf"): return self.reply(404, {"ok": False, "error": "없는 주소"})
         try:
             data = self.rfile.read(int(self.headers.get("Content-Length", 0)))

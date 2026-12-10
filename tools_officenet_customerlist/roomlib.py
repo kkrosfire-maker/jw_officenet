@@ -20,7 +20,7 @@ def _cfg_xlsx():      # 엑셀 위치는 app_config.json 의 "xlsx" 에서 바�
 XLSX = os.environ.get("JW_XLSX") or _cfg_xlsx() or os.path.join(DESKTOP, "정원오피스넷_고객관리_통합본.xlsx")
 SHEET = "고객마스터"
 FIRST_ROW = 5
-LETTERS = "DEFGHIJK"
+LETTERS = "DEFGH"          # 비상주 호실 문자 (A~C 는 상주)
 # 이 파일의 열 문자(A~AB)는 '개인/법인' 열이 없는 옛 구성 기준. 새 구성(C열=개인/법인)이면 C 이후를 한 칸 밀어 씀.
 CT_HEAD = "개인/법인"      # 열 키는 "CT"
 
@@ -41,9 +41,9 @@ def _has_ct(ws):           # openpyxl 시트
 
 def _has_ct_com(ws): return ws.Range(f"C{FIRST_ROW - 1}").Value == CT_HEAD
 
-def _seq(start_block):
-    """D01~D10, E01~E10 … K01~K10, 다음 블록 D11~D20 … 형태로 끝없이 생성"""
-    b = start_block
+def _seq():
+    """D01~D10, E01~E10 … H01~H10, 다음 D11~D20 … 형태로 끝없이 생성"""
+    b = 0
     while True:
         for L in LETTERS:
             for n in range(b*10+1, b*10+11):
@@ -53,10 +53,10 @@ def _seq(start_block):
 def base(room):            # 'A18(2)' -> 'A18'
     return re.sub(r"\(\d+\)$", "", (room or "").strip())
 
-def next_room(used, corp):
-    """개인: D01부터 / 법인: D11부터. 이미 쓰인 호실은 건너뜀."""
+def next_room(used):
+    """개인·법인 공통. used(계약 중인 호실)를 건너뛰고 앞에서부터 빈 번호를 채움."""
     bases = {base(r) for r in used}
-    for r in _seq(1 if corp else 0):
+    for r in _seq():
         if r not in bases: return r
 
 def resolve_room(room, used):

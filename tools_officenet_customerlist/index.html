@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>고객정보 입력 - 계약서 작성</title>
+<title>고객정보 입력 v2.0 - 계약서 작성</title>
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--ink:#1c2733;--mute:#6b7785;--line:#dde3ea;--pri:#0f766e;--pri2:#0b5c56;--warn:#b45309}
 *{box-sizing:border-box}
@@ -62,11 +62,14 @@ textarea.drag{border-color:var(--pri);background:#ecfdf5}
 .btns{flex-wrap:wrap}button.danger{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}button.danger:hover{background:#fecaca}
 .pbtns{display:flex;gap:6px;margin:6px 0}.pbtns button{padding:6px 8px;font-size:12.5px}
 .inl{font-weight:400;color:var(--ink);margin-left:10px;cursor:pointer}.inl input{vertical-align:-2px}
+#pv{position:relative}
+#pv.drag-over{outline:3px dashed var(--pri);outline-offset:-6px;background:#ecfdf5}
+#dropHint{position:absolute;top:10px;right:14px;font-size:11.5px;color:#94a3b8;pointer-events:none;user-select:none;z-index:2}
 </style>
 </head>
 <body>
 <header>
-  <h1>정원오피스넷 고객정보 입력</h1>
+  <h1>정원오피스넷 고객정보 입력 <small style="font-size:12px;font-weight:400;opacity:.7">v2.0</small></h1>
   <a id="btnOb" href="https://jw-officenet.onrender.com" target="_blank" rel="noopener" title="officeboard 사이트 열기">🏢 Officeboard</a>
 </header>
 <main>
@@ -78,8 +81,8 @@ textarea.drag{border-color:var(--pri);background:#ecfdf5}
 
   <h2>계약 종류</h2>
   <div class="seg" id="typeSeg">
-    <label><input type="radio" name="type" value="resident" checked>상주</label>
-    <label><input type="radio" name="type" value="virtual">비상주</label>
+    <label><input type="radio" name="type" value="resident">상주</label>
+    <label><input type="radio" name="type" value="virtual" checked>비상주</label>
   </div>
 
   <h2>을(고객) 정보 <label class="inl"><input type="checkbox" id="isCorp"> 법인</label></h2>
@@ -130,7 +133,7 @@ textarea.drag{border-color:var(--pri);background:#ecfdf5}
 <div id="zoomBox"><button type="button" id="zIn" title="확대">+</button><button type="button" id="zVal" title="클릭하면 100%로">100%</button><button type="button" id="zOut" title="축소">−</button></div>
 <button id="btnXls" title="고객list 엑셀 파일 열기">📊 고객list 엑셀 열기</button>
 <div id="ov"><div id="ovCard"></div></div>
-<section id="pv"><div id="doc"></div></section>
+<section id="pv"><div id="dropHint">📄 계약서 PDF / DOCX를 여기에 끌어다 놓으면 불러옵니다</div><div id="doc"></div></section>
 </main>
 
 <script src="lib/jszip.min.js"></script>
@@ -522,6 +525,7 @@ function bindPaste(){
   ["dragleave","drop"].forEach(ev=>document.addEventListener(ev,e=>{ if(ev==="drop"||e.target===document.documentElement) $("paste").classList.remove("drag"); }));
   document.addEventListener("drop",async e=>{
     stop(e); const dt=e.dataTransfer; if(!dt) return;
+    if(e.target.closest && e.target.closest("#pv")) return;     // 계약서 미리보기에 놓은 PDF·DOCX 는 아래쪽 불러오기 핸들러가 처리
     const f=Array.from(dt.files||[]).find(f=>/\.txt$/i.test(f.name)||f.type==="text/plain");
     if(f){ handleText(await f.text()); return; }
     const t=dt.getData("text/plain"); if(t){ handleText(t); return; }
@@ -558,7 +562,7 @@ function bind(){
       schedule();
     });
   });
-  // 도우미 서버(run.bat)로 열렸으면 바탕화면 저장 + PDF 자동 변환, 아니면 일반 다운로드
+  // 도우미 서버(고객정보입력 실행파일)로 열렸으면 바탕화면 저장 + PDF 자동 변환, 아니면 일반 다운로드
   const viaServer = location.protocol==="http:";
   const post=async(act,v)=>{ const r=await fetch("/api/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({},v,{action:act}))}); return r.json(); };
   const obPost=async(act,v)=>{ try{ const r=await fetch("/api/ob",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({},v,{action:act}))}); return await r.json(); }catch(e){ return {ok:false,error:String(e)}; } };
@@ -606,16 +610,20 @@ function bind(){
     }
     if(c.status!=="new") window.regNum=c.num; if(o && o.status!=="new") window.obId=o.id;
     // 달라진 내용은 한 번에 묻기
-    let doUpdate=false;
+    let doUpdate=false, doInsert=false;
     if(c.status==="changed" || (o && o.status==="changed")){
       let html="";
       if(c.status==="changed") html+="<b>고객list</b> "+esc(c.num)+" ("+c.row+"행)"+diffTable(c.diffs);
       if(o && o.status==="changed") html+="<b>officeboard</b> "+esc(o.id)+diffTable(o.diffs);
-      const ans=await modal("변경된 내용이 있어요",html+"위 내용으로 변경할까요?",[{label:"예, 변경",value:"y"},{label:"아니요, 그대로 두기",value:"n",sub:true}]);
-      doUpdate=(ans==="y"); if(!doUpdate) notes.push("달라진 내용은 변경하지 않았어요");
+      const opts=[{label:"예, 변경",value:"y"}];
+      if(c.status==="changed") opts.push({label:"새로 추가 (동일 고객 추가 계약)",value:"add"});
+      opts.push({label:"아니요, 그대로 두기",value:"n",sub:true});
+      const ans=await modal("변경된 내용이 있어요",html+"위 내용으로 어떻게 할까요?",opts);
+      doUpdate=(ans==="y"); doInsert=(ans==="add");
+      if(!doUpdate&&!doInsert) notes.push("달라진 내용은 변경하지 않았어요");
     }
     // 실행
-    if(c.status==="new"){
+    if(c.status==="new" || (c.status==="changed" && doInsert)){
       busy("고객list에 등록하는 중…"); let n; try{ n=await post("insert",v); }catch(e){ n={ok:false,error:String(e)}; } idle();
       if(!n.ok){ await modal("고객list 등록 실패",esc(n.error||""),[{label:"확인",value:1}]); return {proceed:false}; }
       window.regNum=n.num; if(n.room && n.room!==v.room){ setRoom(n.room); v.room=n.room; }
@@ -626,9 +634,10 @@ function bind(){
       if(u.room && u.room!==v.room){ setRoom(u.room); v.room=u.room; }
       notes.push("고객list 변경: "+u.num+" ("+u.changed.join(", ")+")");
     }
-    if(o && (o.status==="new" || (o.status==="changed" && doUpdate))){
-      busy("officeboard에 "+(o.status==="new"?"등록":"변경")+"하는 중…"); const r=await obPost(o.status==="new"?"insert":"update",v); idle();
-      if(r.ok){ window.obId=r.id; notes.push("officeboard "+(o.status==="new"?"등록":"변경")+": "+r.id); }
+    if(o && (o.status==="new" || (o.status==="changed" && (doUpdate||doInsert)))){
+      const obAct=(o.status==="new"||doInsert)?"insert":"update";
+      busy("officeboard에 "+(obAct==="insert"?"등록":"변경")+"하는 중…"); const r=await obPost(obAct,v); idle();
+      if(r.ok){ window.obId=r.id; notes.push("officeboard "+(obAct==="insert"?"등록":"변경")+": "+r.id); }
       else notes.push("officeboard 실패: "+(r.error||""));
     }
     return {proceed:true,notes};
@@ -640,7 +649,7 @@ function bind(){
     if(!viaServer){
       const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name+".docx"; a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-      msg("서버 없이 열려서 다운로드 폴더로 저장했어요. 바탕화면 저장·PDF 자동 변환·대시보드 저장은 run.bat 으로 열어주세요."); return;
+      msg("서버 없이 열려서 다운로드 폴더로 저장했어요. 바탕화면 저장·PDF 자동 변환·대시보드 저장은 고객정보입력 실행파일로 열어주세요."); return;
     }
     let pickPath="", pickWarn="";
     try{
@@ -698,7 +707,7 @@ function bind(){
   $("zOut").onclick=()=>{ zoom=Math.max(40,zoom-10); zApply(); };
   $("zVal").onclick=()=>{ zoom=100; zApply(); };
   $("btnXls").onclick=async()=>{
-    if(!viaServer){ msg("엑셀 열기는 run.bat 으로 열어야 해요."); return; }
+    if(!viaServer){ msg("엑셀 열기는 고객정보입력 실행파일로 열어야 해요."); return; }
     try{ const j=await (await fetch("/api/open-xlsx")).json(); msg(j.ok?"고객list 엑셀을 열었어요.":"엑셀 열기 실패: "+j.error); }catch(e){ msg("엑셀 열기 실패: "+e.message); }
   };
   // ---- 새 화면: 입력 내용을 모두 지우고 처음 상태로 ----
@@ -710,7 +719,7 @@ function bind(){
   };
   // ---- 등록 취소: 같은 고객을 고객list·officeboard 에서 지움 (확인 후) ----
   $("btnCancel").onclick=async()=>{
-    if(!viaServer){ msg("등록 취소는 run.bat 으로 열어야 해요."); return; }
+    if(!viaServer){ msg("등록 취소는 고객정보입력 실행파일로 열어야 해요."); return; }
     const v=vals(); v.num=window.regNum||""; v.obId=window.obId||"";
     busy("등록된 내용을 찾는 중…");
     const c=await post("check",v).catch(e=>({ok:false,error:String(e)}));
@@ -734,6 +743,121 @@ function bind(){
   };
   // ---- 고객list(엑셀) 등록: 위의 sync() 사용 ----
   $("btnPdf").onclick=()=>send("pdf");
+  // ---- DOCX 드래그앤드롭으로 불러오기 ----
+  const pv=$("pv");
+  pv.addEventListener("dragover",e=>{e.preventDefault();pv.classList.add("drag-over");});
+  pv.addEventListener("dragleave",e=>{if(!pv.contains(e.relatedTarget))pv.classList.remove("drag-over");});
+  pv.addEventListener("drop",async e=>{
+    e.preventDefault(); pv.classList.remove("drag-over");
+    const file=[...e.dataTransfer.files].find(f=>/\.(docx|pdf)$/i.test(f.name));
+    if(!file){msg("파일을 인식하지 못했어요 (.pdf 또는 .docx 파일을 올려주세요)"); return;}
+    msg("파일 불러오는 중…");
+    try{
+      let v;
+      if(/\.pdf$/i.test(file.name)){
+        if(!viaServer){msg("PDF 불러오기는 고객정보입력 실행파일로 열어야 해요."); return;}
+        const r=await fetch("/api/load-pdf",{method:"POST",headers:{"Content-Type":"application/octet-stream","Content-Length":file.size},body:file});
+        const j=await r.json();
+        if(!j.ok){msg("PDF 불러오기 실패: "+(j.error||"")); return;}
+        v=j;
+      }else{
+        v=await loadDocxFile(file);
+      }
+      applyDocxVals(v);
+      msg("✔ 불러왔어요. 내용을 확인하고 필요하면 수정 후 저장해 주세요.");
+    }catch(err){msg("불러오기 실패: "+err.message); console.error(err);}
+  });
+}
+
+/* ---------- DOCX 드래그앤드롭: 파싱 유틸 ---------- */
+function extractDateFromTxt(txt){
+  const m=txt.match(/(\d{2,4})\s*년\s*(\d+)\s*월\s*(\d+)\s*일/);
+  if(!m) return "";
+  const y=m[1].length===2?"20"+m[1]:m[1];
+  return `${y}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;
+}
+function extractNumFromTxt(txt){ const m=txt.replace(/,/g,"").match(/\d+/); return m?m[0]:""; }
+function cellTxt(doc,ti,ri,ci,pi=0){ const p=cellP(doc,ti,ri,ci,pi); return p?paraText(p).trim():""; }
+
+function extractVirtual(doc){
+  const roomTxt=cellTxt(doc,0,1,1);
+  const roomM=roomTxt.match(/([A-Z]\d+(?:\(\d+\))?)\s*호/);
+  const start=extractDateFromTxt(cellTxt(doc,0,4,1));
+  const end=extractDateFromTxt(cellTxt(doc,0,4,3));
+  const monthsM=cellTxt(doc,0,4,5).match(/(\d+)\s*개월/);
+  const datePara=bodyParas(doc).find(p=>/^\s*\d{4}\s*년\s*\d+\s*월\s*\d+\s*일\s*$/.test(paraText(p)));
+  const sign=datePara?extractDateFromTxt(paraText(datePara)):"";
+  const totalTxt=cellTxt(doc,0,6,7);
+  const prepaid=!!/\d/.test(totalTxt.replace(/\\/g,"").trim());
+  const addr=cellTxt(doc,1,4,2), phone=cellTxt(doc,1,5,2), email=cellTxt(doc,1,5,4);
+  const company=cellTxt(doc,1,6,2), bizNo=cellTxt(doc,1,6,4);
+  const rep=cellTxt(doc,1,7,2), corpNo=cellTxt(doc,1,7,4);
+  return {type:"virtual",corp:!!corpNo,company,rep,addr,bizNo,corpNo,phone,email,
+    room:roomM?roomM[1]:"",start,months:monthsM?+monthsM[1]:12,end,sign,prepaid};
+}
+
+function extractResident(doc){
+  const namePara=findPara(doc,"을 :");
+  const name=namePara?paraText(namePara).replace(/^을\s*:\s*/,"").trim():"";
+  const roomTxt=cellTxt(doc,0,1,1);
+  const roomM=roomTxt.match(/([A-Z]\d+(?:\(\d+\))?)/);
+  const startPara=findPara(doc,"본 계약의 계약기간은");
+  const start=startPara?extractDateFromTxt(paraText(startPara)):"";
+  const endPara=bodyParas(doc).find(p=>paraText(p).includes("입주 만료일"));
+  const end=endPara?extractDateFromTxt(paraText(endPara)):"";
+  const signPara=findPara(doc,"위 갑과 을은");
+  const sign=signPara?extractDateFromTxt(paraText(signPara)):"";
+  const payPara=findPara(doc,"을은 매월");
+  const payM=payPara?paraText(payPara).match(/매월\s*(\d+)\s*일/):null;
+  const company=cellTxt(doc,2,6,2)||name;
+  const rep=cellTxt(doc,2,7,2).replace(/\s*\(인\)\s*$/,"");
+  const addr=cellTxt(doc,2,8,2), bizNo=cellTxt(doc,2,9,2), corpNo=cellTxt(doc,2,10,2);
+  const contactP=cellP(doc,2,11,2);
+  const contactTxt=contactP?paraText(contactP):"";
+  const phoneM=contactTxt.match(/H\.P\s*:\s*(\S+)/);
+  const emailM=contactTxt.match(/E-mail\s+(\S+)/);
+  return {type:"resident",corp:!!corpNo,company,rep,addr,bizNo,corpNo,
+    phone:phoneM?phoneM[1]:"",email:emailM?emailM[1]:"",
+    room:roomM?roomM[1]:roomTxt,start,end,sign,payDay:payM?payM[1]:"",
+    stdFee:extractNumFromTxt(cellTxt(doc,1,1,1,0)),discFee:extractNumFromTxt(cellTxt(doc,1,2,1,0)),
+    deposit:extractNumFromTxt(cellTxt(doc,1,3,1,0)),
+    qChair:cellTxt(doc,0,2,1,0)||"1",qDesk:cellTxt(doc,0,2,1,1)||"1",
+    qShelf:cellTxt(doc,0,2,1,2)||"1",qDrawer:cellTxt(doc,0,2,1,3)||"1",qLock:cellTxt(doc,0,2,1,4)||"1"};
+}
+
+async function loadDocxFile(file){
+  const ab=await file.arrayBuffer();
+  const zip=await JSZip.loadAsync(ab);
+  const xml=await zip.file("word/document.xml").async("string");
+  const doc=new DOMParser().parseFromString(xml,"application/xml");
+  if(doc.getElementsByTagName("parsererror").length) throw new Error("DOCX XML 파싱 실패");
+  const c045=cellP(doc,0,4,5);
+  const isVirtual=c045&&/개월/.test(paraText(c045));
+  return isVirtual?extractVirtual(doc):extractResident(doc);
+}
+
+function applyDocxVals(v){
+  window.regNum=null; window.obId=null;
+  document.querySelectorAll("input[name=type]").forEach(r=>{r.checked=(r.value===v.type);});
+  $("isCorp").checked=!!v.corp;
+  const setv=(id,val)=>{if(val!=null&&val!==""){const el=$(id);if(el)el.value=val;}};
+  setv("company",v.company); setv("rep",v.rep); setv("addr",v.addr);
+  setv("bizNo",v.bizNo); setv("corpNo",v.corpNo); setv("phone",v.phone); setv("email",v.email);
+  if(v.room){$("room").value=v.room;$("room").dataset.manual="1";$("roomHint").textContent="";}
+  setv("start",v.start); setv("signDate",v.sign);
+  if(v.months)$("months").value=v.months;
+  if(v.end){$("end").value=v.end;$("end").dataset.manual="1";}
+  if(v.type==="resident"){
+    setv("stdFee",v.stdFee); setv("discFee",v.discFee);
+    if(v.deposit){$("deposit").value=v.deposit;$("deposit").dataset.manual="1";}
+    setv("payDay",v.payDay);
+    setv("qChair",v.qChair);setv("qDesk",v.qDesk);setv("qShelf",v.qShelf);
+    setv("qDrawer",v.qDrawer);setv("qLock",v.qLock);
+  }else{
+    if(v.prepaid!=null)$("prepaid").checked=v.prepaid;
+  }
+  $("fname").dataset.manual="";
+  autoCalc(); autoFname(); schedule();
 }
 
 window.addEventListener("DOMContentLoaded", ()=>{
