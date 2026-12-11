@@ -9,8 +9,9 @@
   2) 빠진 병원: 최근 4개월 안에 있었는데 이번 처방월에 병원 전체가 없음.
   3) 빠진 품목: 병원은 있는데 품목만 없음. 직전 3개월 연속이면 !!.
   4) 처음 나온 품목: 그 병원 과거에 없던 품목(다른 병원이 쓰는지·단가 비교 포함).
-  5) 급증·급감 품목: 직전 처방월 대비 수량이 ±30% 이상 달라진 품목. 과거 최대를 넘으면 표시.
-  병원·품목은 월 규모가 10만원 이상인 것만 보인다(빠진 것은 직전 3개월 월평균, 새·급증감은 그 값과 이번 금액 중 큰 쪽).
+  5) 급증·급감 품목: 직전 3개월에 모두 처방이 있고, 이번 수량이 그 평균보다 ±30% 이상 다르면서 3개월 최저~최고
+     범위를 벗어나고, 금액도 3개월 평균과 10만원 이상 차이 나는 품목(달마다 오르내리는 것은 뺀다). 과거 최대를 넘으면 표시.
+  빠진·새 품목은 월 규모가 10만원 이상인 것만 보인다(빠진 것은 직전 3개월 월평균, 새 것은 이번 금액).
   원인은 알 수 없다 — 누락인지 처방 변경인지 단정하는 말을 쓰지 않는다.
 """
 import sys
@@ -23,10 +24,10 @@ import compare
 import reader
 from reader import biz_number, insurance_code, month_text, number, text
 
-THRESHOLD = 0.30                # 직전 달 대비 이 비율 이상 달라지면 급변·급증감
+THRESHOLD = 0.30                # 비교값 대비 이 비율 이상 달라지면 급변·급증감
 RECENT = compare.RECENT         # 이 기간(달) 안에 있었는데 이번에 없으면 빠진 것
 STREAK = compare.STREAK         # 직전 이 만큼 연속 있었으면 !!
-MIN_AMOUNT = 100_000            # 병원·품목은 월 규모가 이 금액 이상일 때만 보인다
+MIN_AMOUNT = 100_000            # 병원·품목의 월 규모, 급증·급감의 금액 차이가 이 이상일 때만 보인다
 SHOWN = 4                       # 화면에 달별로 보여 주는 개월 수(이번 달 포함, 통계 비교 탭과 같게)
 TOP = 5                         # 급변 담당자의 원인으로 보이는 거래처·제조사 수
 NO_MANAGER = "(담당자 없음)"
@@ -74,13 +75,15 @@ class ItemFlag:
     code: str
     product: str
     maker: str
-    before: "float | None" = None   # 직전 처방월 수량
+    before: "float | None" = None   # 직전 처방월 수량 (급증·급감은 직전 3개월 평균)
     after: "float | None" = None    # 이번 처방월 수량
     scale: float = 0.0              # 월 규모(금액)
     alert: bool = False             # 빠진 품목: 직전 STREAK 달 연속
     note: str = ""
     flow: list = field(default_factory=list)                   # rx_shown 순서의 수량
-    change: float = 0.0                                        # 이번 처방월 금액 − 직전 처방월 금액
+    amounts: list = field(default_factory=list)                # rx_shown 순서의 금액
+    sibling_amounts: list = field(default_factory=list)        # siblings 와 같은 순서의 (rx_shown 순서의 금액)
+    change: float = 0.0                                        # 이번 처방월 금액 − 직전 처방월 금액 (급증·급감은 3개월 평균 금액)
     siblings: list = field(default_factory=list)               # 같은 병원·제조사의 같은 약 다른 용량 (품목, rx_shown 순서의 수량)
     other_strength: bool = False                               # 빠진 품목인데 이번 달에 다른 용량은 있음
     remarks: list = field(default_factory=list)                # 처방전 비고 (처방월, 글)
@@ -268,16 +271,23 @@ def _items(rows, lines, rx_months, res):
                        if b == biz and c != code and mk == maker and name and compare.base_name(p) == name
                        and any(flow_of(b, c))), key=lambda s: s[0])
 
-    def add(kind, biz, item, scale, **kw):
+    def amounts_of(biz, code):
+        return [amount.get((biz, code, m), 0.0) for m in shown]
+
+    def add(kind, biz, item, scale, change=None, **kw):
         if scale < MIN_AMOUNT:
             res.hidden += 1
             return
         flag = ItemFlag(kind, manager.get((biz, item.code), NO_MANAGER), hospital_name[biz], item.code,
                         item.product or item.code, item.maker, scale=scale, flow=flow_of(biz, item.code),
-                        change=amount.get((biz, item.code, cur), 0.0) - amount.get((biz, item.code, base), 0.0),
+                        change=change if change is not None
+                        else amount.get((biz, item.code, cur), 0.0) - amount.get((biz, item.code, base), 0.0),
                         remarks=remarks.get((biz, item.code), []), **kw)
+        flag.amounts = amounts_of(biz, item.code)
         if kind in ("missing", "new"):
             flag.siblings = siblings(biz, item.code)
+            codes = {p: c for (b, c), (p, _) in about.items() if b == biz}
+            flag.sibling_amounts = [amounts_of(biz, codes[p]) for p, _ in flag.siblings]
         if kind == "missing" and any(f[-1] for _, f in flag.siblings):
             flag.other_strength, flag.alert = True, False
         flags.append(flag)
@@ -291,15 +301,22 @@ def _items(rows, lines, rx_months, res):
             add("new", biz, it, it.amount or 0.0, after=it.qty, note=it.note)
         over = {it.code: it.note for it in report.over_max}
         for code in {c for (b, c, m) in qty if b == biz and m == cur}:
-            before, after = qty.get((biz, code, base), 0.0), qty[(biz, code, cur)]
-            if before <= 0 or after <= 0 or abs(after - before) / before < THRESHOLD:
+            past, after = [qty.get((biz, code, m), 0.0) for m in near], qty[(biz, code, cur)]
+            if len(past) < STREAK or min(past) <= 0 or after <= 0 or min(past) <= after <= max(past):
+                continue
+            before = sum(past) / len(past)
+            if abs(after - before) / before < THRESHOLD:
                 continue
             avg = sum(amount.get((biz, code, m), 0.0) for m in near) / len(near)
+            diff = amount.get((biz, code, cur), 0.0) - avg
+            if abs(diff) < MIN_AMOUNT:
+                res.hidden += 1
+                continue
             item = compare.Item(code, "", "")
             item.product = next((x.product for x in lines if x.biz == biz and x.code == code and x.product), "")
             item.maker = next((x.maker for x in lines if x.biz == biz and x.code == code and x.maker), "")
             add("up" if after > before else "down", biz, item, max(avg, amount.get((biz, code, cur), 0.0)),
-                before=before, after=after, note=over.get(code, ""))
+                change=diff, before=before, after=after, note=over.get(code, ""))
     # 정말 빠진 것 → 처음 나온 것 → 다른 용량이 있는 것, 급증·급감은 금액 변화가 큰 순
     group = lambda f: 2 if f.other_strength else {"missing": 0, "new": 1}.get(f.kind, 3)
     res.items = sorted(flags, key=lambda f: (group(f), not f.alert, -(abs(f.change) if group(f) == 3 else f.scale)))
@@ -353,7 +370,8 @@ def to_dict(res):
                         for g in res.gone_hospitals],
         items=[dict(kind=f.kind, label="다른 용량 있음" if f.other_strength else KIND_LABEL[f.kind],
                     change=f.change, other_strength=f.other_strength,
-                    siblings=[dict(product=p, flow=q) for p, q in f.siblings],
+                    siblings=[dict(product=p, flow=q, amounts=a) for (p, q), a in zip(f.siblings, f.sibling_amounts)],
+                    amounts=f.amounts,
                     remarks=[dict(month=m, text=t) for m, t in f.remarks], manager=f.manager, hospital=f.hospital, code=f.code,
                     product=f.product, maker=f.maker, before=f.before, after=f.after, percent=pct(f.percent),
                     scale=f.scale, alert=f.alert, note=f.note, flow=f.flow) for f in res.items])

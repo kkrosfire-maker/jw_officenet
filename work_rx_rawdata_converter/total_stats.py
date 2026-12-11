@@ -28,7 +28,7 @@ BACKUP_KEEP = 5
 PIVOT_SHEET = "정산피벗"
 PIVOT_NAME = "정산피벗표"
 MANAGER_HEADER = "영업담당자"
-PIVOT_ROWS = ("영업담당자", "정산처", "제품")        # 앞의 둘은 접어 둔다
+PIVOT_ROWS = ("영업담당자", "거래처", "정산처", "제품")  # 제품 앞의 것들은 접어 둔다
 PIVOT_COL = "정산월"
 PIVOT_VALUE = "금액"
 MONTHS = 4                                             # 월 시트·피벗에 넣는 최근 정산월 수
@@ -251,9 +251,6 @@ def _pivot(wb, src_ws, n, width):
     if created:
         ps = wb.sheets.add(PIVOT_SHEET, after=wb.sheets[-1])
         pt = cache.CreatePivotTable(TableDestination=ps.range("A3").api, TableName=PIVOT_NAME)
-        for i, f in enumerate(PIVOT_ROWS, 1):
-            fld = pt.PivotFields(f)
-            fld.Orientation, fld.Position = 1, i
         col = pt.PivotFields(PIVOT_COL)
         col.Orientation, col.Position = 2, 1
         data = pt.AddDataField(pt.PivotFields(PIVOT_VALUE), "합계 : 금액", -4157)
@@ -262,6 +259,9 @@ def _pivot(wb, src_ws, n, width):
         ps = wb.sheets[PIVOT_SHEET]
         pt = ps.api.PivotTables(1)
         pt.ChangePivotCache(cache)
+    for i, f in enumerate(PIVOT_ROWS, 1):                 # 이미 있는 피벗도 행 구성을 맞춘다
+        fld = pt.PivotFields(f)
+        fld.Orientation, fld.Position = 1, i
     pt.RefreshTable()
     pt.PivotFields(PIVOT_COL).AutoSort(1, PIVOT_COL)      # 월은 왼쪽이 과거, 오른쪽이 최신
     pt.SaveData = True      # 원본 데이터를 파일에 함께 저장해야 열자마자 펼치기가 된다(끄면 '원본 데이터 없이 저장되었습니다' 경고)

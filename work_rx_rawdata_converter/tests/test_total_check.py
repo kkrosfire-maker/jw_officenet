@@ -88,6 +88,19 @@ class CheckTest(unittest.TestCase):
         self.assertIn("과거 최대", got[("up", "1")].note)
         self.assertEqual(res.hidden, 1)
 
+    def test_up_down_against_three_month_average(self):
+        def series(code, *amounts):                      # 9·10·11월 → 12월
+            return [r(m, v, code=code) for m, v in zip(MONTHS[2:], amounts)]
+        rows = series("1", 400_000, 600_000, 400_000, 600_000)       # 늘었다 줄었다: 직전 범위 안 → 아님
+        rows += series("2", 200_000, 200_000, 200_000, 290_000)      # +45% 지만 차이 9만원 → 숨김
+        rows += series("3", 400_000, 500_000, 600_000, 900_000)      # 평균 50만 → 90만
+        rows += series("4", 0, 500_000, 500_000, 900_000)[1:]        # 직전 3개월을 다 채우지 못함 → 판정 안 함
+        got, res = self.items(rows)
+        self.assertEqual({k for k in got if k[0] in ("up", "down")}, {("up", "3")})
+        f = got[("up", "3")]
+        self.assertEqual((f.before, f.after, f.change), (50_000, 90_000, 400_000))
+        self.assertEqual(res.hidden, 1)
+
     def test_one_month_only(self):
         self.assertTrue(total_check.check([r("2026-12", 1)]).note)
 
