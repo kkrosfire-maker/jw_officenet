@@ -120,9 +120,16 @@ def _read_rows(ws) -> list[list]:
 
 
 def _style_template(ws):
-    last = ws.max_row
-    if last < FIRST_DATA_ROW:
+    # 마지막 행은 손으로 넣은 강조 행(차액 등)일 수 있어, 가장 흔한 서식의 행을 본뜬다.
+    seen: dict[tuple, list[int]] = {}
+    for row_idx in range(FIRST_DATA_ROW, ws.max_row + 1):
+        if ws.cell(row=row_idx, column=3).value is None:
+            continue
+        key = tuple(tuple(ws.cell(row=row_idx, column=c)._style) for c in range(1, LAST_COLUMN + 1))
+        seen.setdefault(key, []).append(row_idx)
+    if not seen:
         return None, None
+    last = max(seen.values(), key=len)[-1]
     styles = [copy(ws.cell(row=last, column=c)._style) for c in range(1, LAST_COLUMN + 1)]
     formats = [ws.cell(row=last, column=c).number_format for c in range(1, LAST_COLUMN + 1)]
     return styles, formats
@@ -144,6 +151,11 @@ def _write_rows(ws, rows: list[list], *, new_from: int, small_flags: list[bool],
     수식의 행 번호를 옮긴다. 표준 수식은 새로 추가하는 행에만 넣는다.
     """
     original_last = ws.max_row
+    # 행이 당겨지거나 밀려도 서식은 그 행을 따라가야 하므로 먼저 떠 둔다.
+    original = {
+        r: [copy(ws.cell(row=r, column=c)._style) for c in range(1, LAST_COLUMN + 1)]
+        for r in range(FIRST_DATA_ROW, original_last + 1)
+    }
     for offset, values in enumerate(rows):
         row_idx = FIRST_DATA_ROW + offset
         is_new = offset >= new_from
@@ -153,6 +165,8 @@ def _write_rows(ws, rows: list[list], *, new_from: int, small_flags: list[bool],
             if styles is not None and is_new:
                 cell._style = copy(styles[col - 1])
                 cell.number_format = formats[col - 1]
+            elif not is_new and origin_row in original:
+                cell._style = copy(original[origin_row][col - 1])
             value = values[col - 1]
             cell.value = value if is_new else _moved_formula(value, col, origin_row, row_idx)
         if is_new:
@@ -185,6 +199,10 @@ def _retarget_table(ws, new_last: int) -> str:
     if getattr(table, "sortState", None) is not None:
         table.sortState = None
     ws.auto_filter.ref = None
+    # 필터 조건만 지우면 필터가 숨겨 둔 행은 숨김으로 남는다.
+    for row, dimension in list(ws.row_dimensions.items()):
+        if row >= FIRST_DATA_ROW:
+            dimension.hidden = False
     return new_ref
 
 

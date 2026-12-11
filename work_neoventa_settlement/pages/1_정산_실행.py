@@ -13,7 +13,7 @@ from core import criteria
 from core import lawdata as lawdata_mod
 from core import writer as writer_mod
 from core.final_db import load_final_db
-from core.utils import month_shift
+from core.utils import desktop_dir, month_shift
 
 uihelp.page_setup("정산 실행")
 
@@ -174,6 +174,8 @@ with tab_excluded:
 # ------------------------------------------------------------------ 4. 검토 패널
 
 st.subheader("④ 검토")
+st.caption("최종 정산 엑셀 위치")
+st.code(str(final_path), language=None, wrap_lines=True)
 if not result.issues:
     st.success("검토할 항목이 없습니다.")
 else:
@@ -416,10 +418,13 @@ elif not result.ready:
     st.caption("검토 항목을 모두 처리하면 켜집니다.")
 else:
     st.caption(
-        f"① 고른 최종 엑셀(`{Path(final_path).name}`)에 이번 달 행을 추가하고 "
-        f"② 바탕화면에 `{writer_mod.desktop_file_name(settlement_month)}` 를 만듭니다. "
+        f"① 고른 최종 엑셀에 이번 달 행을 추가하고 ② 바탕화면에 새 파일을 만듭니다. "
         f"바탕화면 파일에는 {settlement_month.split('-')[0]}년 정산분이 모두 들어갑니다."
     )
+    st.caption("① 고른 최종 엑셀")
+    st.code(str(final_path), language=None, wrap_lines=True)
+    st.caption("② 바탕화면에 만들 파일")
+    st.code(str(desktop_dir() / writer_mod.desktop_file_name(settlement_month)), language=None, wrap_lines=True)
     if st.button("최종 엑셀 생성", type="primary"):
         try:
             notes = apply_mod.apply_decisions(ctx, result, decisions, settlement_month=settlement_month)
