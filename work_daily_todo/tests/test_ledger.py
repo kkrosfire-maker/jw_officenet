@@ -104,12 +104,12 @@ class Dday(unittest.TestCase):
 
 
 class Daily(unittest.TestCase):
-    def test_daily_is_pinned_section_and_never_late(self):
+    def test_daily_is_today_on_weekdays_and_never_late(self):
         lg, clock, _ = ledger()
         lg.add("매일", repeat="day")
         clock.go("2026-10-26T09:00:00")
         t = lg.view()["tasks"][0]
-        self.assertEqual((t["section"], t["date"]), ("routine", "2026-10-26"))
+        self.assertEqual((t["section"], t["date"]), ("today", "2026-10-26"))
 
     def test_daily_means_weekdays(self):
         lg, clock, _ = ledger("2026-10-24T09:00:00")  # 토요일에 만들면 첫 회차는 월요일
@@ -168,7 +168,12 @@ class Routine(unittest.TestCase):
         t = lg.view()["tasks"][0]
         self.assertEqual((t["section"], t["due"], t["dday"]["text"]), ("routine", "2026-10-26", "D-4"))
         clock.go("2026-10-26T09:00:00")
-        self.assertEqual(sections(lg), {"주간보고": "routine"})
+        self.assertEqual(sections(lg), {"주간보고": "today"})  # 회차 당일은 오늘
+        lg.toggle(lg.tasks[0]["id"])
+        self.assertEqual(sections(lg), {"주간보고": "today"})  # 완료해도 그날은 오늘에 남는다
+        clock.go("2026-10-27T09:00:00")
+        t = lg.view()["tasks"][0]
+        self.assertEqual((t["section"], t["due"]), ("routine", "2026-11-02"))  # 다음 날 루틴으로 돌아간다
 
     def test_multi_weekday_rule_picks_nearest_occurrence(self):
         lg, _, _ = ledger()  # 목요일: 월·수·금 중 가장 가까운 다음 회차는 금요일(10-23)
@@ -181,7 +186,7 @@ class Routine(unittest.TestCase):
     def test_weekly_added_on_its_day_is_due_today(self):
         lg, _, _ = ledger()
         lg.add("목요회의", repeat="week:3")
-        self.assertEqual(sections(lg), {"목요회의": "routine"})
+        self.assertEqual(sections(lg), {"목요회의": "today"})
 
     def test_missed_weekly_stays_until_next_occurrence_then_moves_without_record(self):
         lg, clock, _ = ledger("2026-10-26T09:00:00")
@@ -235,7 +240,7 @@ class Routine(unittest.TestCase):
         lg.add("임대료 확인", repeat="month:5")
         self.assertEqual(lg.view()["tasks"][0]["due"], "2026-11-05")
         clock.go("2026-11-05T09:00:00")
-        self.assertEqual(sections(lg), {"임대료 확인": "routine"})
+        self.assertEqual(sections(lg), {"임대료 확인": "today"})
 
     def test_set_repeat_moves_open_task_to_first_occurrence(self):
         lg, _, _ = ledger()
@@ -253,7 +258,7 @@ class Routine(unittest.TestCase):
                                   "done_at": None, "note": "", "parent": None, "due": "2026-10-20", "daily": True}])
         self.assertEqual(lg.tasks[0]["repeat"], "day")
         self.assertNotIn("daily", lg.tasks[0])
-        self.assertEqual(sections(lg), {"매일": "routine"})
+        self.assertEqual(sections(lg), {"매일": "today"})
 
 
 class Housekeeping(unittest.TestCase):

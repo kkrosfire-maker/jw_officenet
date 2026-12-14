@@ -246,7 +246,7 @@ class Ledger:
     def view(self):
         """화면에 보일 목록. section: routine(반복 루틴) / late(밀린 일) / today(오늘) / upcoming(해야 할 일). 지난 완료분은 뺀다.
         미완료는 등록일이 아니라 마감일로 나눈다: 지남 = 밀린 일, 오늘(D-0) = 오늘, 아직(D-1 이상) = 해야 할 일.
-        반복 루틴은 매일·매주·매월 모두 늘 루틴 구역에 놓인다."""
+        반복 루틴은 회차 당일에만 오늘 구역에 놓이고, 회차 전이거나 회차가 지나면 루틴 구역에 놓인다."""
         self._roll_routines()
         today = self.today()
         today_d = self.now().date()
@@ -255,8 +255,8 @@ class Ledger:
             if t.get("archived"):
                 continue
             done_day = t["done_at"][:10] if t.get("done_at") else None
-            if t.get("repeat"):  # 반복 루틴은 회차 전이어도 늘 루틴 구역에 둔다(D-day로 남은 날 표시)
-                sec = "routine"
+            if t.get("repeat"):  # 오늘이 회차면 오늘 구역(완료해도 그날은 그대로), 아니면 루틴 구역(D-day로 남은 날·지난 날 표시)
+                sec = "today" if t["due"] == today else "routine"
             elif done_day:
                 sec = "today" if done_day == today else None
             elif t["due"] < today:
