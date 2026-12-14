@@ -1,0 +1,11 @@
+# 인천의료사회봉사회 진료기록 프로그램 (v1.2)
+
+노트북 1대가 서버(Flask + SQLite, 포트 5070), 같은 와이파이의 기기들이 브라우저로 접속.
+
+- `main.py` 실행 창, `app.py` 라우트, `db.py` 저장, `reports.py` 통계·엑셀·진료기록부 출력, `static/` 화면
+- 인쇄: 원본 docx 양식에 값을 채우고 서버 PC 의 Word 로 PDF 변환(Word 없으면 docx 다운로드).
+  `reports.build_docx` 는 양식의 문단·칸 순서에 의존하므로 양식을 바꾸면 함께 고치고 PDF 를 눈으로 확인.
+- 빌드: `python build.py` → `dist/진료기록.exe`
+- **환자 자료는 `dist/data/` 에 있다. 지우거나 덮어쓰지 말 것** (`dist` 통째 삭제 금지).
+  테스트는 환경변수 `BONGSA_DATA` 로 임시 폴더를 지정하고 가상 데이터만 사용.
+- 저장소가 PUBLIC 이므로 환자 자료는 커밋 금지 (`.gitignore` 확인).

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>진료기록</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>인천의료사회봉사회 진료기록</strong>
+  <nav id="nav" hidden>
+    <a href="#/">환자</a>
+    <a href="#/new">환자 등록</a>
+    <a href="#/stats">통계</a>
+    <a href="#/data">자료 관리</a>
+    <button type="button" id="logout">잠금</button>
+  </nav>
+  <span id="info"><span id="addr" title="같은 와이파이의 다른 기기에서 이 주소로 접속"></span> <span id="ver"></span></span>
+</header>
+<main id="view"></main>
+<div id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
