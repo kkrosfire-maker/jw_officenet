@@ -327,11 +327,13 @@ function render(){
   const pct=all?Math.round(doneN/all*100):0;$('prog').style.width=pct+'%';$('dPct').textContent=pct+'%';
   if(daily.length){
     const h=el('h2','','반복 루틴');const miss=daily.filter(t=>!t.done_at&&t.due<S.today).length;h.appendChild(el('em','',`${daily.length}건`+(miss?` · 지난 회차 ${miss}건`:'')));main.appendChild(h);
-    const isDay=t=>t.repeat==='day', rest=daily.filter(t=>!isDay(t));
-    daily.filter(t=>isDay(t)||routineOpen).forEach(t=>main.appendChild(itemEl(t)));
-    if(rest.length){  // 매일 루틴 외(매주·매월)는 접어 두고 삼각형으로 펼친다
+    // 매일 루틴과 D-5 이내(지난 회차 포함) 루틴은 늘 보이고, 그보다 먼 매주·매월 루틴만 접는다
+    const [yy,mm,dd]=S.today.split('-').map(Number),lim=new Date(Date.UTC(yy,mm-1,dd+5)).toISOString().slice(0,10);
+    const isDay=t=>t.repeat==='day', near=t=>t.due&&t.due<=lim, rest=daily.filter(t=>!isDay(t)&&!near(t));
+    daily.filter(t=>isDay(t)||near(t)||routineOpen).forEach(t=>main.appendChild(itemEl(t)));
+    if(rest.length){  // 남은 루틴은 접어 두고 삼각형으로 펼친다
       const w=el('div','rtog'),b=el('button','',routineOpen?'▲':'▼');
-      b.title=routineOpen?`접기`:`매주·매월 루틴 ${rest.length}건 보기`;
+      b.title=routineOpen?`접기`:`D-6 이후 루틴 ${rest.length}건 보기`;
       b.onclick=()=>{routineOpen=!routineOpen;try{localStorage.setItem('routineOpen',routineOpen?'1':'')}catch(e){}render()};
       w.appendChild(b);main.appendChild(w);
     }
