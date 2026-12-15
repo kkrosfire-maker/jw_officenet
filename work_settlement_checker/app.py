@@ -241,16 +241,17 @@ class Api(rx_compare.RxApi, total_tab.TotalApi):
 
     # ---- 마감폴더 만들기 ----
     def folder_plan(self, year, month):
-        """'마감폴더 만들기'가 할 일(확인창에 보여줄 내용). 아무것도 바꾸지 않는다."""
+        """고른 처방 연월(= 폴더 이름)로 '마감폴더 만들기'가 할 일. 아무것도 바꾸지 않는다."""
         try:
             p = self._folder_plan(year, month)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             return dict(ok=False, error=str(e))
-        return dict(ok=True, month=month, close_month=closing.close_month(month), folder=str(p.folder), exists=p.exists,
+        iy, im = closing.next_month(year, month)
+        return dict(ok=True, input_year=iy, input_month=im, name=p.folder.name, folder=str(p.folder), exists=p.exists,
                     missing=p.missing, excel=p.excel, source=str(p.source) if p.source else None, target=str(p.target))
 
     def make_folder(self, year, month):
-        """처방월(전달) `mm월 마감` 폴더와 하위 폴더를 만들고, 그 달 작업 엑셀을 02.입력대기에 두고 기억한다."""
+        """처방 연월의 `yy년 mm월 마감` 폴더와 하위 폴더를 만들고, 다음 달(입력월) 작업 엑셀을 02.입력대기에 두고 기억한다."""
         try:
             p = self._folder_plan(year, month)
             excel = closing.apply(p)
@@ -260,13 +261,16 @@ class Api(rx_compare.RxApi, total_tab.TotalApi):
             return dict(ok=False, error=str(e))
         other = p.current if p.excel == "keep" and p.current and p.current.resolve() != p.target.resolve() else None
         if excel and not other:            # 같은 달 엑셀이 두 곳이면 읽던 파일을 말없이 바꾸지 않는다
-            closing.register(year, month, excel)
-        return dict(ok=True, folder=str(p.folder), excel=p.excel if excel or p.excel == "elsewhere" else "none",
+            closing.register(*closing.next_month(year, month), excel)
+        return dict(ok=True, name=p.folder.name, folder=str(p.folder),
+                    excel=p.excel if excel or p.excel in ("elsewhere", "later") else "none",
                     other=str(other) if other else None)
 
     def _folder_plan(self, year, month):
-        prev = closing.previous_month(year, month)
-        return closing.plan(year, month, self._work_file(year, month), self._work_file(*prev))
+        if not (2020 <= year <= 2099 and 1 <= month <= 12):
+            raise ValueError("년은 2020~2099, 월은 1~12로 입력해 주세요.")
+        nxt = closing.next_month(year, month)
+        return closing.plan(*nxt, self._work_file(*nxt), self._work_file(year, month))
 
     # ---- 내부 ----
     def _work_file(self, year, month):

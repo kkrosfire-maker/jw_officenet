@@ -241,6 +241,17 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
 .rx .tag{background:var(--brand-soft);color:var(--brand);border-radius:4px;padding:0 5px;font-size:12px;white-space:nowrap}
 .rx summary{cursor:pointer;font-weight:700}
 
+/* 마감폴더 만들기 */
+#folderDlg{border:0;border-radius:16px;padding:22px 24px;width:min(520px,92vw);color:var(--ink);box-shadow:0 18px 50px rgba(0,0,0,.28)}
+#folderDlg::backdrop{background:rgba(13,26,20,.4)}
+#folderDlg h3{margin:0 0 14px;font-size:19px}
+#folderDlg .ym{display:flex;gap:8px;align-items:center;font-size:17px;font-weight:700}
+#folderDlg input{font:inherit;font-size:18px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;text-align:right}
+#fdYear{width:100px} #fdMonth{width:72px}
+#fdInfo{margin:14px 0 18px;padding:12px 14px;background:var(--bg);border-radius:10px;font-size:14px;line-height:1.65;min-height:120px;overflow-wrap:anywhere}
+#fdInfo .nm{font-size:18px;font-weight:800;color:var(--brand)} #fdInfo .err{color:var(--late);font-weight:700} #fdInfo .sub{color:var(--sub);font-size:13px}
+#folderDlg .btns{display:flex;justify-content:flex-end;gap:8px}
+
 /* 정산불가 기준 (조회 전용) */
 .crit{flex:none}
 .crit .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -267,7 +278,7 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
     <button id="btnExport" title="원본 마감표 이미지의 제목 '지에스파마'를 '정원유니어스(주)'로 바꿔 바탕화면에 jpg로 저장">마감표 이미지 내보내기</button>
     <button id="btnRefresh">새로고침</button>
     <button id="btnWork" title="작업 엑셀 선택 (엑셀·마감표 이미지는 창에 끌어다 놓아도 됩니다)">작업 엑셀</button>
-    <button id="btnFolder" title="화면에서 고른 달의 전달 이름으로 마감폴더(01.원본·02.입력대기·03.입력완료)를 만들고 작업 엑셀을 02.입력대기에 저장 (예: 12월 → 11월 마감)">마감폴더 만들기</button>
+    <button id="btnFolder" title="년·월을 골라 마감폴더(예: 26년 12월 마감)와 하위 폴더(01.원본·02.입력대기·03.입력완료)를 만들고 작업 엑셀을 02.입력대기에 준비">마감폴더 만들기</button>
     <span class="spacer"></span>
     <span id="stamp" style="color:var(--sub)"></span>
   </div>
@@ -280,6 +291,13 @@ body.rx.dragging::after{content:"통계 입력 화면 캡처(.png)를 여기에 
   <aside id="side"></aside>
   <div id="toast"></div>
 </div>
+
+<dialog id="folderDlg"><form id="folderForm" novalidate>
+  <h3>마감폴더 만들기</h3>
+  <div class="ym"><input id="fdYear" type="number" min="2020" max="2099" aria-label="년"> 년 <input id="fdMonth" type="number" min="1" max="12" aria-label="월"> 월 마감</div>
+  <div id="fdInfo" aria-live="polite"></div>
+  <div class="btns"><button type="button" id="fdCancel">취소</button><button class="primary" id="fdOk">만들기</button></div>
+</form></dialog>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -694,25 +712,46 @@ async function onWorkFileDropped(r) {
   toast(`${r.year}년 ${r.month}월 작업 엑셀: ${r.name} (${r.count}줄)`, 6000);
 }
 $("#btnWork").onclick = pickFile;
-// 마감폴더 만들기: 할 일을 먼저 확인창으로 보여주고, 확인하면 실행
-function folderAsk(p) {
-  const excel = {keep: "02.입력대기에 이미 있습니다.", move: `02.입력대기로 옮깁니다.\n지금 위치: ${p.source}`,
-    create: `지난달 엑셀로 새로 만들어 02.입력대기에 저장합니다.\n원본: ${p.source}`,
-    elsewhere: `옮기지 않고 지금 파일을 그대로 씁니다.\n${p.source}`, none: "이번 달·지난달 작업 엑셀을 찾지 못해 폴더만 만듭니다."}[p.excel];
-  return `${p.close_month}월 마감폴더를 만듭니다. (${p.month}월 통계입력)\n${p.folder}\n\n만들 폴더: ${p.missing.length ? p.missing.join(", ") : "없음 (이미 있음)"}\n작업 엑셀: ${excel}\n\n진행할까요?`;
+// 마감폴더 만들기: 년·월(= 폴더 이름)을 고르면 할 일을 바로 보여주고, '만들기'를 누르면 실행
+let fdPlan = null, fdSeq = 0;
+function folderInfo(p) {
+  const excel = {keep: "02.입력대기에 이미 있습니다.", move: `02.입력대기로 옮깁니다.<div class="sub">지금 위치: ${esc(p.source)}</div>`,
+    create: `지난달 엑셀로 새로 만들어 02.입력대기에 저장합니다.<div class="sub">원본: ${esc(p.source)}</div>`,
+    elsewhere: `옮기지 않고 지금 파일을 그대로 씁니다.<div class="sub">${esc(p.source)}</div>`,
+    later: `아직 만들지 않습니다.<div class="sub">${p.input_month}월이 된 뒤 이 버튼을 다시 누르면 지난달 엑셀에서 이어 만듭니다.</div>`,
+    none: "이번 달·지난달 작업 엑셀을 찾지 못해 폴더만 만듭니다."}[p.excel];
+  return `<div class="nm">${esc(p.name)}</div><div class="sub">${p.input_year}년 ${p.input_month}월에 입력할 통계 · ${esc(p.folder)}</div>
+    <div>만들 폴더: ${p.missing.length ? p.missing.map(esc).join(", ") : "없음 (이미 있음)"}</div><div>작업 엑셀: ${excel}</div>`;
 }
-$("#btnFolder").onclick = async () => {
-  if (busy) return; busy = true;
+function folderYm() { const y = +$("#fdYear").value; return [y > 0 && y < 100 ? 2000 + y : y, +$("#fdMonth").value]; }
+async function folderPreview() {
+  const seq = ++fdSeq; fdPlan = null; $("#fdOk").disabled = true;
+  const [y, m] = folderYm();
+  const ok = Number.isInteger(y) && Number.isInteger(m) && y >= 2020 && y <= 2099 && m >= 1 && m <= 12;
+  const p = ok ? await call("folder_plan", y, m) : {ok: false, error: "년은 2020~2099, 월은 1~12로 입력해 주세요."};
+  if (seq !== fdSeq) return;                    // 그사이 다른 달을 입력했으면 버린다
+  $("#fdInfo").innerHTML = p.ok ? folderInfo(p) : `<span class="err">${esc(p.error)}</span>`;
+  if (p.ok) { fdPlan = {...p, y, m}; $("#fdOk").disabled = !p.missing.length && ["keep", "later", "elsewhere", "none"].includes(p.excel); }
+}
+$("#fdYear").oninput = $("#fdMonth").oninput = folderPreview;
+$("#fdCancel").onclick = () => $("#folderDlg").close();
+$("#btnFolder").onclick = () => {
+  if (busy) return;
+  const t = d2(S.today);
+  $("#fdYear").value = t.getFullYear(); $("#fdMonth").value = t.getMonth() + 1;
+  $("#fdInfo").innerHTML = ""; $("#folderDlg").showModal(); $("#fdMonth").select(); folderPreview();
+};
+$("#folderForm").onsubmit = async e => {
+  e.preventDefault();
+  if (busy || !fdPlan || $("#fdOk").disabled) return;
+  busy = true; $("#fdOk").disabled = true;
   try {
-    const y = S.year, m = S.month, p = await call("folder_plan", y, m);
-    if (!p.ok) { toast(`마감폴더를 만들지 못했습니다: ${p.error}`, 9000); return; }
-    if (!p.missing.length && p.excel === "keep") { toast(`${p.close_month}월 마감폴더와 작업 엑셀이 이미 준비돼 있습니다  (${p.folder})`, 7000); }
-    else if (!confirm(folderAsk(p))) return;
-    const r = await call("make_folder", y, m);
+    const r = await call("make_folder", fdPlan.y, fdPlan.m);
+    $("#folderDlg").close();
     if (!r.ok) toast(`마감폴더를 만들지 못했습니다: ${r.error}`, 9000);
     else if (r.other) toast(`같은 달 작업 엑셀이 두 곳에 있습니다. 지금은 ${r.other} 파일을 읽습니다. 바꾸려면 '작업 엑셀' 버튼을 누르세요.`, 12000);
-    else if (p.missing.length || p.excel !== "keep") toast(`${p.close_month}월 마감폴더 준비 완료${{move: " · 작업 엑셀을 옮겼습니다", create: " · 작업 엑셀을 새로 만들었습니다", none: " · 작업 엑셀은 없습니다"}[r.excel] || ""}  (${r.folder})`, 8000);
-    await load(y, m);
+    else toast(`${r.name} 폴더 준비 완료${{move: " · 작업 엑셀을 옮겼습니다", create: " · 작업 엑셀을 새로 만들었습니다", none: " · 작업 엑셀은 없습니다"}[r.excel] || ""}  (${r.folder})`, 8000);
+    await load(S.year, S.month);
   } finally { busy = false; }
 };
 // 마감표 이미지를 창에 끌어다 놓았을 때(파이썬이 부른다) — '마감표 이미지 불러오기' 버튼과 같은 처리

@@ -37,11 +37,12 @@ class FolderButtonTest(unittest.TestCase):
         wb.save(src)
         api = Api()
         self.assertTrue(api.set_work_file(src)["ok"])
-        plan = api.folder_plan(2026, 12)
-        self.assertEqual((plan["excel"], plan["close_month"]), ("move", 11))
-        self.assertEqual(api.make_folder(2026, 12)["excel"], "move")
-        self.assertEqual(api._work_file(2026, 12), self.root / "11월 마감" / "02.입력대기" / src.name)
-        self.assertEqual(api.folder_plan(2026, 12)["excel"], "keep")
+        plan = api.folder_plan(2026, 11)
+        self.assertEqual((plan["excel"], plan["name"], plan["input_month"]), ("move", "26년 11월 마감", 12))
+        self.assertEqual(api.make_folder(2026, 11)["excel"], "move")
+        self.assertEqual(api._work_file(2026, 12), self.root / "26년 11월 마감" / "02.입력대기" / src.name)
+        self.assertEqual(api.folder_plan(2026, 11)["excel"], "keep")
+        self.assertFalse(api.folder_plan(2026, 13)["ok"])
 
 
 if __name__ == "__main__":

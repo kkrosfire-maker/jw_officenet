@@ -271,6 +271,12 @@ class App(TkinterDnD.Tk):
         s = self._settings
         return closing.place(manual_dir=s.out_dir, override=s.jpg_override(f"{datetime.date.today():%y%m}"))
 
+    @staticmethod
+    def _usual_dir():
+        """이번 달 마감폴더의 02.입력대기."""
+        today = datetime.date.today()
+        return closing.folder(today.year, today.month) / closing.WAITING
+
     @property
     def _out_dir(self):
         p = self._place()
@@ -1010,7 +1016,7 @@ class App(TkinterDnD.Tk):
             return False
         if auto:
             today = datetime.date.today()
-            usual = closing.folder(today.month) / closing.WAITING
+            usual = self._usual_dir()
             self._settings.set_jpg_override(f"{today:%y%m}", None if Path(d).resolve() == usual.resolve() else d)
         else:
             self._settings.set_out_dir(d)
@@ -1022,7 +1028,7 @@ class App(TkinterDnD.Tk):
         p = self._place()
         if not p:
             text = "JPG 저장 폴더: 미지정"
-        elif p.auto and p.jpg_dir == closing.folder(datetime.date.today().month) / closing.WAITING:
+        elif p.auto and p.jpg_dir == self._usual_dir():
             text = f"JPG 저장(자동): {p.jpg_dir.parent.name}\\{p.jpg_dir.name}"
         else:
             text = f"JPG 저장(이번 달 직접 지정): {p.jpg_dir}" if p.auto else f"JPG 저장: {p.jpg_dir}"
@@ -1035,7 +1041,7 @@ class App(TkinterDnD.Tk):
             return self._choose_out_dir()
         if p.auto:
             today = datetime.date.today()
-            usual = closing.folder(today.month) / closing.WAITING
+            usual = self._usual_dir()
             if usual in (p.jpg_dir, p.work.parent):
                 try:
                     closing.prepare(today.year, today.month)
