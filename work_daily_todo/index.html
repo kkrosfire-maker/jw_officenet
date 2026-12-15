@@ -346,7 +346,9 @@ function render(){
   // 후속 작업은 원본 바로 아래에 붙인다
   const kids={};today.forEach(t=>{if(t.parent&&today.some(p=>p.id===t.parent))(kids[t.parent]??=[]).push(t)});
   const draw=t=>{main.appendChild(itemEl(t));(kids[t.id]||[]).forEach(draw)};
-  const order=[...today.filter(t=>!t.done_at),...today.filter(t=>t.done_at)];
+  // 루틴(반복)을 위에, 그다음 보통 할 일. 완료한 일은 각각 맨 아래로
+  const rFirst=a=>[...a.filter(t=>t.repeat),...a.filter(t=>!t.repeat)];
+  const order=[...rFirst(today.filter(t=>!t.done_at)),...rFirst(today.filter(t=>t.done_at))];
   order.filter(t=>!(t.parent&&today.some(p=>p.id===t.parent))).forEach(draw);
   if(!today.length&&!late.length&&!daily.length&&!upcoming.length)main.appendChild(el('div','empty','오늘 할 일을 위 입력칸에 적어 보세요.\n체크하면 완료 기록이 남고, 엑셀로 분석할 수 있어요.')).style.whiteSpace='pre-line';
   else if(!today.length)main.appendChild(el('div','empty','오늘 새로 적은 일은 아직 없어요.'));
