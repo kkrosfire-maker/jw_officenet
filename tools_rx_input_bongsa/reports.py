@@ -17,7 +17,7 @@ import db
 TEMPLATE = db.RES_DIR / "인천의료사회봉사회 진료기록부.docx"
 
 PATIENT_COLS = [
-    ("No", "chart_no"), ("성명", "name"), ("국적", "nationality"), ("성별(M/F)", "sex"),
+    ("지역", "region"), ("No", "chart_no"), ("성명", "name"), ("국적", "nationality"), ("성별(M/F)", "sex"),
     ("생년월일", "birth"), ("나이", "age"), ("직업", "job"), ("주소", "address"), ("연락처", "phone"),
     ("당뇨", "dm"), ("고혈압", "htn"), ("암병력", "ca_hx"), ("아토피", "al_atopy"), ("천식", "al_asthma"),
     ("비염", "al_rhinitis"), ("약알레르기", "al_drug"), ("음식알레르기", "al_food"), ("기타알레르기", "al_others"),
@@ -25,9 +25,9 @@ PATIENT_COLS = [
     ("음주(회/주)", "alcohol_freq"), ("1회 소주(병)", "alcohol_amt"), ("과거력 메모", "history"),
 ]
 VISIT_COLS = [
-    ("No", "chart_no"), ("성명", "name"), ("진료일", "visit_date"), ("진료장소", "place"), ("혈압", "bp"),
+    ("지역", "region"), ("No", "chart_no"), ("성명", "name"), ("진료일", "visit_date"), ("진료장소", "place"), ("혈압", "bp"),
     ("맥박", "pulse"), ("체온", "temp"), ("체중", "weight"), ("혈당", "glucose"), ("C/C", "cc"),
-    ("P/I", "pi"), ("Imp", "imp"), ("경과·처치", "treatment"), ("처방", "rx_text"), ("기록자", "writer"),
+    ("P/I", "pi"), ("Imp", "imp"), ("경과·처치", "treatment"), ("처방", "rx_text"), ("진료과", "dept"), ("기록자", "writer"),
 ]
 
 
@@ -95,6 +95,9 @@ def stats(start="", end=""):
         "new_patients": len({(v["patient_id"]) for v in chosen if first[v["patient_id"]] == v["visit_date"]}),
         "tables": [
             ["날짜별 진료 건수", sorted(Counter(v["visit_date"] for v in chosen).items())],
+            ["봉사 목록별 진료 건수", sorted(Counter(
+                f"{v['visit_date'].replace('-', '.')} {byid[v['patient_id']]['region'] or '(지역 미지정)'}"
+                for v in chosen).items(), reverse=True)],
             ["장소별 진료 건수", top(v["place"] for v in chosen)],
             ["국적별 환자 수", top(byid[p]["nationality"] for p in seen)],
             ["성별 환자 수", top(byid[p]["sex"] for p in seen)],
@@ -153,7 +156,7 @@ def export_xlsx(start="", end=""):
     _sheet(wb, "환자", [h for h, _ in PATIENT_COLS], [[mark(p, k) for _, k in PATIENT_COLS] for p in patients])
     rows = []
     for v in chosen:
-        full = {**v, "chart_no": byid[v["patient_id"]]["chart_no"], "name": byid[v["patient_id"]]["name"],
+        full = {**v, "region": byid[v["patient_id"]]["region"], "chart_no": byid[v["patient_id"]]["chart_no"], "name": byid[v["patient_id"]]["name"],
                 "rx_text": rx_text(v["rx"])}
         rows.append([full[k] for _, k in VISIT_COLS])
     _sheet(wb, "진료", [h for h, _ in VISIT_COLS], rows)
@@ -200,11 +203,12 @@ def import_xlsx(file, apply=False):
     try:
         with db.connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            find = lambda no: con.execute("SELECT id, name FROM patients WHERE chart_no=?", (no,)).fetchone()
+            find = lambda item: con.execute("SELECT id, name FROM patients WHERE region=? AND chart_no=?", (
+                db.norm_region(item.get("region")), item.get("chart_no", ""))).fetchone()
             if "환자" in wb.sheetnames:
                 for n, item in _rows(wb["환자"], PATIENT_COLS):
                     try:
-                        old = item.get("chart_no") and find(item["chart_no"])
+                        old = item.get("chart_no") and find(item)
                         if old:
                             if old["name"] != item.get("name"):
                                 raise db.Invalid(f"No. {item['chart_no']} 은 이미 '{old['name']}' 환자 번호입니다.")
@@ -220,7 +224,7 @@ def import_xlsx(file, apply=False):
             if "진료" in wb.sheetnames:
                 for n, item in _rows(wb["진료"], VISIT_COLS):
                     try:
-                        patient = find(item.get("chart_no", ""))
+                        patient = find(item)
                         if not patient:
                             raise db.Invalid(f"No. '{item.get('chart_no', '')}' 환자가 없습니다.")
                         if item.get("name") and item["name"] != patient["name"]:
@@ -280,7 +284,7 @@ def build_docx(pid):
     doc = docx.Document(TEMPLATE)
 
     y, m, d = (first["visit_date"].split("-") if first["visit_date"] else ("20    ", "    ", "    "))
-    _line(doc.paragraphs[1], f"No. {p['chart_no']}\t진료장소 {first['place']}\t초진일 {y}년 {int(m) if m.strip() else m}월 "
+    _line(doc.paragraphs[1], f"No. {p['chart_no']}\t진료장소 {first['place'] or p['region']}\t초진일 {y}년 {int(m) if m.strip() else m}월 "
                              f"{int(d) if d.strip() else d}일")
 
     info = doc.tables[0]
@@ -330,7 +334,7 @@ def build_docx(pid):
             parts += [", ".join(vitals)]
             parts += [f"{n}) {v[k]}" for n, k in (("C/C", "cc"), ("P/I", "pi"), ("Imp", "imp")) if v[k]]
         parts += [v["treatment"], v["rx"] and "Rx) " + rx_text(v["rx"]).replace("\n", " / ")]
-        entries.append((v["visit_date"][2:], "\n".join(x for x in parts if x)))
+        entries.append((v["visit_date"][2:] + (f"\n[{v['dept']}]" if v["dept"] else ""), "\n".join(x for x in parts if x)))
     for i, (date, text) in enumerate(entries):
         row = 3 + i
         if row >= len(main.rows):

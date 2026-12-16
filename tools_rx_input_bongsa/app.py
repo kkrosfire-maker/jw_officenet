@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import db
 import reports
 
-VERSION = "1.2"
+VERSION = "1.4"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 LOCAL = ("127.0.0.1", "::1")
@@ -29,7 +29,8 @@ def lan_ip():
         s.close()
 
 
-def create_app():
+def create_app(test=False):
+    """test=True 면 비밀번호 없이 열린다. main.py 가 이 PC 에서만 접속되게 띄운다."""
     db.init()
     db.backup()
     app = Flask(__name__, static_folder=str(db.RES_DIR / "static"), static_url_path="/static")
@@ -46,7 +47,7 @@ def create_app():
         open_paths = ("/", "/api/state", "/api/login", "/api/setup")
         if request.path.startswith("/static/") or request.path in open_paths:
             return None
-        if not session.get("ok"):
+        if not (test or session.get("ok")):
             return jsonify(error="로그인이 필요합니다."), 401
         return None
 
@@ -79,8 +80,9 @@ def create_app():
 
     @app.get("/api/state")
     def state():
-        return jsonify(version=VERSION, ready=bool(db.get_setting("password")),
-                       login=bool(session.get("ok")), local=request.remote_addr in LOCAL, address=address())
+        return jsonify(version=VERSION, ready=test or bool(db.get_setting("password")),
+                       login=test or bool(session.get("ok")), local=request.remote_addr in LOCAL,
+                       address="" if test else address(), test=test)
 
     @app.post("/api/setup")
     def setup():
@@ -112,6 +114,30 @@ def create_app():
     @app.get("/api/patients")
     def patients():
         return jsonify(db.search(request.args.get("q", "")))
+
+    @app.get("/api/lists")
+    def lists():
+        return jsonify(db.lists())
+
+    @app.post("/api/outings")
+    def add_outing():
+        data = body()
+        return jsonify(id=db.add_outing(data.get("date"), data.get("region")))
+
+    @app.delete("/api/outings/<int:oid>")
+    def delete_outing(oid):
+        db.delete_outing(oid)
+        return jsonify(ok=True)
+
+    @app.post("/api/outings/<int:oid>/patients/<int:pid>")
+    def attend(oid, pid):
+        db.attend(oid, pid)
+        return jsonify(ok=True)
+
+    @app.delete("/api/outings/<int:oid>/patients/<int:pid>")
+    def unattend(oid, pid):
+        db.unattend(oid, pid)
+        return jsonify(ok=True)
 
     @app.get("/api/suggest")
     def suggest():

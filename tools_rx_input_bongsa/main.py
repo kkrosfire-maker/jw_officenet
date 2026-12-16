@@ -1,12 +1,18 @@
 """실행 창: 서버를 켜고 접속 주소를 보여준다. 창을 닫으면 서버도 꺼진다."""
 import logging
+import os
 import socket
+import sys
 import threading
 import tkinter as tk
 import webbrowser
 from tkinter import messagebox
 
 from werkzeug.serving import make_server
+
+TEST = "--test" in sys.argv
+if TEST and not getattr(sys, "frozen", False):  # 소스로 시험할 때도 exe 와 같은 자료를 본다
+    os.environ.setdefault("BONGSA_DATA", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist", "data"))
 
 import app as web
 import db
@@ -18,6 +24,18 @@ def port_in_use():
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+def run_test():
+    """시험용: 서버 창·비밀번호 없이, 이 PC 에서만 접속."""
+    if not port_in_use():
+        application = web.create_app(test=True)
+        logging.basicConfig(filename=db.DATA_DIR / "server.log", level=logging.ERROR, encoding="utf-8")
+        server = make_server("127.0.0.1", PORT, application, threaded=True)
+        threading.Timer(0.5, webbrowser.open, [f"http://127.0.0.1:{PORT}"]).start()
+        server.serve_forever()
+    else:
+        webbrowser.open(f"http://127.0.0.1:{PORT}")
 
 
 def main():
@@ -71,4 +89,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_test() if TEST else main()
