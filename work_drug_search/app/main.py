@@ -335,7 +335,7 @@ class RateSheetApp:
             content, text="검색", command=self._do_search, style="Accent.TButton"
         ).pack(side="left")
         ttk.Label(
-            content, text="(쉼표로 구분해 여러 단어 검색 가능: 예) 타이레놀, 아스피린)",
+            content, text="(쉼표로 여러 개, 괄호로 제약사 지정: 예) 타이레놀, 엔도가드(유니메드))",
             foreground=MUTED_TEXT,
         ).pack(side="left", padx=(10, 0))
 
@@ -576,7 +576,7 @@ class RateSheetApp:
         self._reset_section_order()
 
         keyword = self.keyword_var.get()
-        results = search_rows(self.rows, keyword, search_fields, self.exact_var.get())
+        results, notes = search_rows(self.rows, keyword, search_fields, self.exact_var.get())
 
         self.current_results = results
         self.current_columns = columns
@@ -585,7 +585,7 @@ class RateSheetApp:
         self._setup_columns(columns)
         self._perform_sort()
         self._refresh_rows(self.current_results, columns)
-        self.status_var.set(f"검색 결과: {len(results)}건")
+        self.status_var.set("  ·  ".join([f"검색 결과: {len(results)}건"] + notes))
 
     def _setup_columns(self, columns):
         self.tree["columns"] = [CHECK_COL] + columns

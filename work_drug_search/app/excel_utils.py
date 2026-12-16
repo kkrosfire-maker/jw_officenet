@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 
 import openpyxl
 
@@ -103,43 +104,148 @@ def load_rate_sheet(path):
         wb.close()
 
 
+# 검색어 끝에 붙는 질문 말. 글자 그대로 찾아서 결과가 없을 때만 떼어낸다.
+_NOISE_TAIL_RE = re.compile(
+    r"\s*(?:요율|수수료율|수수료|약가|가격|얼마(?:야|예요|에요|인가요|인지)?|"
+    r"(?:알려|찾아|보여)\s*(?:줘요|줘|주세요|줄래)?|검색(?:해\s*줘|해\s*주세요)?|좀)"
+    r"(?:은|는|이|을|를|도|과|와)?[\s?!.~]*$"
+)
+_TERM_PAREN_RE = re.compile(r"\(([^()]*)\)")
+_VOWEL_JUNG = {1: 5, 3: 5, 7: 5, 10: 11, 15: 11}  # ㅐㅒㅖ→ㅔ, ㅙㅞ→ㅚ (중성 번호)
+FUZZY_MIN_LEN = 3  # 이보다 짧은 검색어는 엉뚱한 약이 걸리므로 한 글자 오타를 허용하지 않는다
+
+
+@lru_cache(maxsize=65536)
+def _compact(s):
+    return re.sub(r"\s+", "", str(s or "")).lower()
+
+
+@lru_cache(maxsize=None)
+def _split_syllable(ch):
+    """한글 음절을 (초성, 중성, 종성)으로. 발음이 같은 모음은 같은 값으로 묶는다."""
+    code = ord(ch) - 0xAC00
+    if not 0 <= code < 11172:
+        return ch
+    jung = code // 28 % 21
+    return code // 588, _VOWEL_JUNG.get(jung, jung), code % 28
+
+
+@lru_cache(maxsize=65536)
+def _split_text(s):
+    return [_split_syllable(c) for c in s]
+
+
+def _find_similar(term, text, max_diff):
+    """text에서 term과 자모 max_diff개 이내로 다른 부분의 시작 위치. 없으면 -1."""
+    q = _split_text(term)
+    t = _split_text(text)
+    for start in range(len(t) - len(q) + 1):
+        diff = 0
+        for k, x in enumerate(q):
+            y = t[start + k]
+            if x == y:
+                continue
+            if isinstance(x, tuple) and isinstance(y, tuple):
+                diff += sum(i != j for i, j in zip(x, y))
+            else:
+                diff = max_diff + 1  # 숫자·영문이 다르면 다른 약이다
+            if diff > max_diff:
+                break
+        if diff <= max_diff:
+            return start
+    return -1
+
+
+def _strip_noise(term):
+    while True:
+        stripped = _NOISE_TAIL_RE.sub("", term).strip(" ?!.~")
+        if stripped == term:
+            return term
+        term = stripped
+
+
+def _search_literal(rows, term, fields, exact):
+    low = term.lower()
+    if exact:
+        return [i for i, r in enumerate(rows)
+                if any(str(r.get(f) or "").strip() == term for f in fields)]
+    return [i for i, r in enumerate(rows)
+            if any(low in str(r.get(f) or "").lower() for f in fields)]
+
+
+def _search_term(rows, term, fields, exact):
+    """검색어 하나를 찾아 (행 번호 목록, 안내 문구 또는 None)을 돌려준다."""
+    hits = _search_literal(rows, term, fields, exact)
+    if hits:
+        return hits, None
+
+    cleaned = _strip_noise(term)
+    if not cleaned:
+        return [], None  # "요율알려줘"처럼 약 이름이 없는 말은 무시
+    hits = _search_literal(rows, cleaned, fields, exact)
+    if hits:
+        return hits, None
+
+    # 제품명(제약사): 괄호 안은 제약사명(또는 검색 대상), 괄호 밖은 제품명 → 둘 다 맞아야 한다.
+    quals = [q for q in map(_compact, _TERM_PAREN_RE.findall(cleaned)) if q]
+    name = _compact(_TERM_PAREN_RE.sub(" ", cleaned))
+    if not name and not quals:
+        return [], f"'{term}' 없음"
+
+    candidates = [] if quals else range(len(rows))
+    for i, r in enumerate(rows if quals else []):
+        others = [_compact(r.get(f)) for f in ["제약사명", *fields]]
+        if all(any(_find_similar(q, o, 0) >= 0 for o in others) for q in quals):
+            candidates.append(i)
+
+    if exact:
+        hits = [i for i in candidates
+                if not name or any(_compact(rows[i].get(f)) == name for f in fields)]
+        return hits, None if hits else f"'{term}' 없음"
+
+    hits = [i for i in candidates
+            if any(name in _compact(rows[i].get(f)) for f in fields)]
+    if hits:
+        return hits, None
+
+    # 오타: 발음이 같은 모음(ㅐ/ㅔ 등)만 다른 것 → 자모 하나가 다른 것 순으로 넓힌다.
+    for max_diff in (0, 1) if len(name) >= FUZZY_MIN_LEN else (0,):
+        found = []
+        for i in candidates:
+            for f in fields:
+                text = _compact(rows[i].get(f))
+                pos = _find_similar(name, text, max_diff)
+                if pos >= 0:
+                    hits.append(i)
+                    word = text[pos:pos + len(name)]
+                    if word not in found:
+                        found.append(word)
+                    break
+        if hits:
+            shown = ", ".join(found[:3]) + (" 등" if len(found) > 3 else "")
+            return hits, f"'{name}' 대신 비슷한 이름: {shown}"
+    return [], f"'{term}' 없음"
+
+
 def search_rows(rows, keyword, search_fields, exact=False):
     """
-    search_fields(제품명/성분 등) 중 하나라도 keyword를 포함(or 정확히 일치)하면 결과에 포함.
-    keyword는 콤마(,)로 여러 단어를 구분해 입력할 수 있으며, 그 중 하나라도 매칭되면 포함(OR 검색).
+    (결과 행 목록, 안내 문구 목록)을 돌려준다.
+    keyword는 콤마(,)로 여러 단어를 구분하며 하나라도 맞으면 포함(OR 검색).
+    단어마다 글자 그대로 먼저 찾고, 없을 때만 질문 말 제거 → 제품명(제약사) → 오타 순으로 넓힌다.
     """
-    raw = (keyword or "").strip()
-    if not raw:
-        return list(rows)
-
+    raw = (keyword or "").replace("（", "(").replace("）", ")").strip()
     terms = [t.strip() for t in raw.split(",") if t.strip()]
     if not terms:
-        return list(rows)
-    terms_lower = [t.lower() for t in terms]
+        return list(rows), []
 
-    results = []
-    for row in rows:
-        matched = False
-        for field in search_fields:
-            v = row.get(field)
-            if v is None:
-                continue
-            s = str(v)
-            s_lower = s.lower()
-            for term, term_lower in zip(terms, terms_lower):
-                if exact:
-                    if s.strip() == term:
-                        matched = True
-                        break
-                else:
-                    if term_lower in s_lower:
-                        matched = True
-                        break
-            if matched:
-                break
-        if matched:
-            results.append(row)
-    return results
+    matched = set()
+    notes = []
+    for term in terms:
+        hits, note = _search_term(rows, term, search_fields, exact)
+        matched.update(hits)
+        if note:
+            notes.append(note)
+    return [rows[i] for i in sorted(matched)], notes
 
 
 _PAREN_RE = re.compile(r"\([^)]*\)")
