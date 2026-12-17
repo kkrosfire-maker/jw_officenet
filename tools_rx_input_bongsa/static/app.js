@@ -36,6 +36,9 @@ const field = (name, label, value = "", extra = "", cls = "") =>
   `<div class="${cls}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" value="${esc(value)}" autocomplete="off" ${extra}></div>`;
 const area = (name, label, value = "") =>
   `<div class="wide"><label for="f-${name}">${label}</label><textarea id="f-${name}" name="${name}">${esc(value)}</textarea></div>`;
+/* 한 줄 칸. 줄바꿈이 있는 내용은 그만큼만 늘어난다 */
+const lineArea = (name, label, value = "") =>
+  `<div class="wide"><label for="f-${name}">${label}</label><textarea id="f-${name}" name="${name}" rows="1" class="one">${esc(value)}</textarea></div>`;
 const choice = (name, label, value, options, extra = "") =>
   `<div><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}" ${extra}>${options.map(([v, t]) => `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
 const check = (name, label, on) => `<label><input type="checkbox" name="${name}" value="1" ${on ? "checked" : ""}>${label}</label>`;
@@ -371,7 +374,7 @@ async function newPatientPage(oid) {
       const joined = p.outings.some(o => o.id === outing.id);
       const action = p.region !== outing.region ? `<span class="muted">다른 지역에 등록된 분</span>` : joined ? `<span class="muted">이미 이 목록에 있습니다</span>` : `<button type="button" class="btn main small" data-join="${p.id}">새로 등록하지 않고 이 목록에 올리기</button>`;
       return `<div class="person"><div class="row"><b>${esc(p.region)} No.${esc(p.chart_no)} ${esc(p.name)}</b><span class="muted">${esc([p.sex, age(p) && age(p) + "세", p.birth, p.phone].filter(Boolean).join(" · "))}</span><span class="spacer"></span>${action}</div>
-        ${[...p.visits].reverse().map(v => visitHtml(v, true)).join("") || `<p class="muted">진료 기록은 없습니다.</p>`}</div>`;
+        ${p.visits.length ? visitsHtml(p.visits, true) : `<p class="muted">진료 기록은 없습니다.</p>`}</div>`;
     }).join("");
   };
   $("#lookup").onclick = () => lookup().catch(() => {});
@@ -398,29 +401,44 @@ const rxText = rx => rx.map(r => [r.drug, r.dose, r.freq && `하루 ${r.freq}회
 
 const visitTitle = v => v.visit_date + (v.dept ? `[${v.dept}]` : "");
 
-function visitHtml(v, readOnly) {
-  const vit = [["BP", v.bp], ["Pulse", v.pulse], ["Temp", v.temp], ["Wt", v.weight], ["Glu", v.glucose]].filter(x => x[1]).map(x => `${x[0]} ${esc(x[1])}`).join(" · ");
-  const line = (t, x) => x ? `<p><b>${t}</b> ${esc(x)}</p>` : "";
-  return `<div class="visit"><div class="row" style="margin:0"><b>${esc(visitTitle(v))}</b><span class="muted">${esc(v.place)} ${esc(v.writer)}</span><span class="spacer"></span>${readOnly ? "" : `<button type="button" class="btn" data-edit="${v.id}">수정</button>`}</div>
-    <p class="muted">${vit}</p>${line("C/C", v.cc)}${line("P/I", v.pi)}${line("Imp.", v.imp)}${line("경과·처치", v.treatment)}${line("처방", rxText(v.rx))}</div>`;
+const VITALS = [["bp", "BP"], ["pulse", "Pulse"], ["temp", "Temp"], ["weight", "Wt"], ["glucose", "Glu"]];
+const vitalText = v => VITALS.filter(([k]) => v[k]).map(([k, t]) => `${t} ${v[k]}`).join(" · ");
+
+/* 지난 진료: 날짜는 한 번만, 그 아래 진료과마다 한 줄. 최근 날짜부터, 같은 날은 입력한 순서대로 */
+function visitsHtml(visits, readOnly, exams) {
+  const days = new Map();
+  visits.forEach(v => days.set(v.visit_date, [...(days.get(v.visit_date) || []), v]));
+  const body = [...days].reverse().map(([date, list]) => {
+    /* 활력징후가 같으면 한 번만, 과마다 다르면 과 이름을 붙여 모두 보여준다 */
+    const vitals = new Map();
+    list.forEach(v => { const t = vitalText(v); if (t && !vitals.has(t)) vitals.set(t, v.dept); });
+    const vital = [...vitals].map(([t, dept]) => (vitals.size > 1 && dept ? `[${dept}] ` : "") + t).join(" / ");
+    const place = [...new Set(list.map(v => v.place).filter(Boolean))].join(", ");
+    const tests = (exams || []).filter(x => x.exam_date === date).length;
+    return `<tbody><tr class="day"><td colspan="${readOnly ? 6 : 7}"><div class="fold"><div><b>${esc(date)}</b> <span class="muted">${esc(place)}</span> <span class="vital">${esc(vital)}</span></div>
+      ${readOnly ? "" : `<button type="button" class="btn small exam ${tests ? "has" : ""}" data-exams="${date}">검사결과${tests ? " " + tests : ""}</button>`}</div></td></tr>
+      ${list.map(v => `<tr><td><b>${esc(v.dept || "-")}</b>${v.writer ? `<div class="muted">${esc(v.writer)}</div>` : ""}</td>${[v.cc, v.pi, v.imp, v.treatment].map(x => `<td>${esc(x)}</td>`).join("")}<td>${v.rx.map(r => `<div>${esc(rxText([r]))}</div>`).join("")}</td>${readOnly ? "" : `<td><button type="button" class="btn small" data-edit="${v.id}">수정</button></td>`}</tr>`).join("")}</tbody>`;
+  }).join("");
+  return `<div class="scroll"><table class="history"><colgroup><col style="width:100px"><col><col><col style="width:14%"><col><col style="width:22%">${readOnly ? "" : `<col style="width:74px">`}</colgroup>
+    <thead><tr>${["진료과", "C/C", "P/I", "Imp.", "경과·처치", "처방", ...(readOnly ? [] : [""])].map(h => `<th>${h}</th>`).join("")}</tr></thead>${body}</table></div>`;
 }
 
 function visitForm(v) {
-  return `<h2>${v.id ? esc(v.visit_date) + " 진료 수정" : "새 진료 기록"}</h2><form id="vform">
+  return `<form id="vform">
   <div class="grid">
     ${field("visit_date", "진료일", v.visit_date, 'type="date" required')}
     ${field("place", "진료장소", v.place, 'list="dl-place"')}
     ${field("dept", "진료과", v.dept, 'list="dl-dept" placeholder="예: 내과"')}
     ${field("writer", "기록자", v.writer, 'list="dl-writer"')}
   </div><p class="muted" id="where"></p>
-  <h3>활력징후</h3><div class="grid">
+  <h3>활력징후 <span class="muted" id="vfrom"></span></h3><div class="grid">
     ${field("bp", "혈압 (mmHg)", v.bp, 'placeholder="120/80"')}${field("pulse", "맥박 (회/분)", v.pulse, 'inputmode="numeric"')}
     ${field("temp", "체온 (℃)", v.temp, 'inputmode="decimal"')}${field("weight", "체중 (kg)", v.weight, 'inputmode="decimal"')}${field("glucose", "혈당", v.glucose)}
   </div>
   <h3>진료 내용</h3><div class="grid">
-    ${area("cc", "C/C (주호소)", v.cc)}${area("pi", "P/I (현병력)", v.pi)}
+    ${lineArea("cc", "C/C (주호소)", v.cc)}${lineArea("pi", "P/I (현병력)", v.pi)}
     ${field("imp", "Imp. (진단)", v.imp, 'list="dl-imp"', "wide")}
-    ${area("treatment", "경과 · 처치", v.treatment)}
+    ${lineArea("treatment", "경과 · 처치", v.treatment)}
   </div>
   <h3>처방약</h3><div id="rx">${(v.rx?.length ? v.rx : [{}]).map(rxRow).join("")}</div>
   <button type="button" class="btn" id="addrx">+ 약 추가</button>
@@ -445,11 +463,12 @@ async function patientPage(id, oid) {
       <a class="btn main" href="/print/${p.id}" target="_blank">진료기록부 인쇄</a><a class="btn" href="/word/${p.id}">워드 받기</a></div>
       <div>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
       <p class="lastvisit"><span class="kind ${again ? "again" : ""}">${again ? "재진" : "초진"}</span> ${lastVisit ? `마지막 진료 <b>${esc(visitTitle(lastVisit))}</b>` : "지난 진료 기록 없음"}</p>
-      <details><summary>인적사항·과거력 보기/수정</summary>${patientForm(p)}
+      <details><summary class="btn">인적사항·과거력 보기/수정</summary>${patientForm(p)}
         <div class="row"><span class="spacer"></span><button type="button" class="btn danger" id="delp">환자 삭제</button></div></details>
     </div>
-    <div class="card" id="vbox"></div>
-    <div class="card"><h2>지난 진료 ${p.visits.length}건</h2>${[...p.visits].reverse().map(v => visitHtml(v)).join("") || `<p class="muted">아직 진료 기록이 없습니다.</p>`}</div>
+    <details class="card" id="vbox"><summary class="btn main"></summary><div></div></details>
+    <div class="card"><div class="row" style="margin:0 0 12px"><h2 style="margin:0">지난 진료 ${p.visits.length}건</h2>
+      <button type="button" class="btn small exam ${p.exams.length ? "has" : ""}" data-exams="">지난검사보기${p.exams.length ? " " + p.exams.length : ""}</button></div>${p.visits.length ? visitsHtml(p.visits, false, p.exams) : `<p class="muted">아직 진료 기록이 없습니다.</p>`}</div>
     ${datalists()}`;
 
   bindPatientForm($("#pform"));
@@ -467,12 +486,29 @@ async function patientPage(id, oid) {
   const showForm = v => {
     visitDirty = false;
     const box = $("#vbox");
-    box.innerHTML = visitForm(v);
+    $("summary", box).textContent = v.id ? `${v.visit_date} 진료 수정` : "+ 새 진료 기록 입력";
+    box.lastElementChild.innerHTML = visitForm(v);
+    box.open = !!v.id;  // 새 진료는 접어 두고, 수정은 바로 펼친다
     const form = $("#vform");
     form.addEventListener("input", () => (visitDirty = true));
     const where = () => { const date = $("#f-visit_date").value; $("#where").textContent = p.region && date ? `'${outingName({ date, region: p.region })}' 목록에 저장됩니다.` : ""; };
     $("#f-visit_date").addEventListener("input", where);
     where();
+    /* 같은 날 먼저 본 과에서 잰 활력징후를 이어받는다. 직접 고친 칸은 건드리지 않는다 */
+    const filled = {};
+    const carryVitals = () => {
+      const sameDay = p.visits.filter(x => x.visit_date === $("#f-visit_date").value);
+      VITALS.forEach(([k]) => {
+        const input = $("#f-" + k);
+        if (input.value !== (filled[k] || "")) return;
+        input.value = filled[k] = sameDay.find(x => x[k])?.[k] || "";
+      });
+      $("#vfrom").textContent = VITALS.some(([k]) => filled[k] && $("#f-" + k).value === filled[k]) ? "같은 날 먼저 입력한 값을 가져왔습니다. 다시 쟀으면 고쳐 주세요." : "";
+    };
+    if (!v.id) {
+      $("#f-visit_date").addEventListener("input", carryVitals);
+      carryVitals();
+    }
     $("#addrx").onclick = () => $("#rx").insertAdjacentHTML("beforeend", rxRow());
     $("#rx").onclick = e => { if (e.target.closest("[data-del]")) { e.target.closest(".rx-row").remove(); visitDirty = dirty = true; } };
     onSubmit(form, async (data, mode) => {
@@ -508,12 +544,82 @@ async function patientPage(id, oid) {
     showForm(p.visits.find(v => v.id === +b.dataset.edit));
     $("#vbox").scrollIntoView();
   }));
+  view.querySelectorAll("[data-exams]").forEach(b => (b.onclick = () => showExams(p, b.dataset.exams)));
   $("#delp").onclick = async () => {
-    if (prompt(`환자와 모든 진료 기록이 삭제됩니다. 삭제하려면 성명(${p.name})을 입력하세요.`) !== p.name) return;
+    if (prompt(`환자와 모든 진료 기록·검사결과가 삭제됩니다. 삭제하려면 성명(${p.name})을 입력하세요.`) !== p.name) return;
     await api("/api/patients/" + p.id, "DELETE");
     dirty = false;
     location.hash = "#/";
   };
+}
+
+/* ── 검사결과 (X-ray·초음파·혈액검사) ── */
+const EXAM_KINDS = ["X-ray", "초음파", "혈액검사", "기타"];
+const isPdf = f => /\.pdf$/i.test(f.name);
+const examHtml = x => `<div class="examitem"><span class="kind">${esc(x.kind)}</span>${x.memo ? `<p>${esc(x.memo)}</p>` : ""}
+  <div class="shots">${x.files.map(f => `<a href="/exam-file/${f.id}" target="_blank" title="크게 보기">${isPdf(f) ? `<span class="pdf">PDF 열기</span>` : `<img src="/exam-file/${f.id}" alt="${esc(x.kind)} ${esc(f.name)}">`}<small>${esc(f.name)}</small></a>`).join("")}</div></div>`;
+
+/* 보던 화면(작성 중인 진료 포함)은 그대로 두고 위에 띄운다. date 가 비면 그 환자의 모든 검사 */
+function showExams(p, date) {
+  const list = p.exams.filter(x => !date || x.exam_date === date), days = [...new Set(list.map(x => x.exam_date))];
+  const box = document.createElement("dialog");
+  box.innerHTML = `<div class="row" style="margin:0 0 10px"><h2 style="margin:0">${esc(p.region)} No.${esc(p.chart_no)} ${esc(p.name)} · ${date ? esc(date) + " 검사결과" : `지난 검사 ${list.length}건`}</h2><span class="spacer"></span>
+      <a class="btn small" href="#/exams/${p.id}${date ? "/" + date : ""}">+ 검사결과 등록</a><button type="button" class="btn small" data-close>닫기</button></div>
+    ${days.map(d => `<section><h3>${esc(d)}</h3>${list.filter(x => x.exam_date === d).map(examHtml).join("")}</section>`).join("") || `<p class="muted">등록된 검사결과가 없습니다.</p>`}`;
+  box.onclick = e => { if (e.target === box || e.target.closest("[data-close]")) box.close(); };
+  box.onclose = () => box.remove();
+  view.append(box);
+  box.showModal();
+}
+
+async function examsPage(pid, date) {
+  const [{ patients }, exams] = await Promise.all([api("/api/lists"), api("/api/exams")]);
+  const label = p => `${p.region} No.${p.chart_no} ${p.name}`;
+  view.innerHTML = `<form class="card" id="xform"><h2>검사결과 등록</h2><div class="grid">
+      <div><label for="x-find">환자 찾기</label><input id="x-find" placeholder="성명, No., 지역" autocomplete="off"></div>
+      <div style="grid-column:span 2"><label for="x-pid">환자 *</label><select id="x-pid" required></select></div>
+      ${field("exam_date", "검사일 *", date || today(), 'type="date" required')}
+      ${choice("kind", "종류 *", "", [["", "-"], ...EXAM_KINDS.map(k => [k, k])], "required")}
+      <div class="wide"><label for="f-files">사진·PDF (여러 개 선택 가능)</label><input id="f-files" name="files" type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf"></div>
+      ${lineArea("memo", "결과 내용 (혈액검사 수치, 판독 소견 등)")}
+    </div><div class="row"><button class="btn main" type="submit">등록</button></div></form>
+    <div class="card"><h2>검사결과 ${exams.length}건</h2><input id="q" placeholder="성명, No., 지역, 검사일, 종류, 내용 검색" aria-label="검사결과 검색">
+      <div class="scroll"><table><thead><tr>${["검사일", "환자", "종류", "결과 내용", "파일", ""].map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody></tbody></table></div><p class="muted" id="empty">검사결과가 없습니다.</p></div>`;
+  const select = $("#x-pid"), find = $("#x-find"), q = $("#q");
+  const has = (text, word) => text.toLowerCase().includes(word.trim().toLowerCase());
+  const fill = keep => {
+    const list = patients.filter(p => has(label(p), find.value));
+    select.innerHTML = `<option value="">${list.length ? "-" : "해당 환자 없음"}</option>` + list.map(p => `<option value="${p.id}">${esc(label(p))}${p.birth ? ` (${esc(p.birth)})` : ""}</option>`).join("");
+    select.value = list.some(p => p.id === keep) ? keep : find.value.trim() && list.length === 1 ? list[0].id : "";
+  };
+  find.oninput = () => fill(+select.value);
+  fill(pid);
+  const draw = () => {
+    const rows = exams.filter(x => has([label(x), x.exam_date, x.kind, x.memo].join(" "), q.value));
+    $("tbody", view).innerHTML = rows.map(x => `<tr class="link" tabindex="0" data-id="${x.id}"><td>${esc(x.exam_date)}</td><td><b>${esc(label(x))}</b></td><td>${esc(x.kind)}</td><td class="long">${esc(x.memo)}</td><td>${x.files.length ? x.files.length + "개" : ""}</td><td class="end"><button type="button" class="btn small danger" data-delx="${x.id}">삭제</button></td></tr>`).join("");
+    $("#empty").hidden = rows.length > 0;
+  };
+  q.oninput = draw;
+  const pick = async e => {
+    const del = e.target.closest("[data-delx]"), tr = e.target.closest("tr[data-id]");
+    if (!tr || (e.type === "keydown" && (e.key !== "Enter" || del))) return;
+    const x = exams.find(i => i.id === +tr.dataset.id);
+    if (!del) return showExams({ ...x, id: x.patient_id, exams: exams.filter(i => i.patient_id === x.patient_id) }, x.exam_date);
+    if (!confirm(`${label(x)} ${x.exam_date} ${x.kind} 검사결과를 삭제할까요? 되돌릴 수 없습니다.`)) return;
+    await api("/api/exams/" + x.id, "DELETE");
+    exams.splice(exams.indexOf(x), 1);
+    $("h2", q.parentElement).textContent = `검사결과 ${exams.length}건`;
+    draw();
+  };
+  $("tbody", view).onclick = e => pick(e).catch(() => {});
+  $("tbody", view).onkeydown = e => pick(e).catch(() => {});
+  draw();
+  onSubmit($("#xform"), async () => {
+    await api(`/api/patients/${select.value}/exams`, "POST", new FormData($("#xform")));
+    toast("검사결과를 등록했습니다.");
+    dirty = false;
+    await examsPage(+select.value, $("#f-exam_date").value);  // 같은 환자의 다음 검사를 이어서 올리기 쉽게
+  });
 }
 
 /* ── 통계 ── */
@@ -567,7 +673,8 @@ async function route() {
   dirty = false;
   current = location.hash;
   const hash = location.hash || "#/";
-  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === (/^#\/(new|load|p\/)/.test(hash) ? "#/" : hash)));
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === (/^#\/(new|load|p\/)/.test(hash) ? "#/" : hash.startsWith("#/exams") ? "#/exams" : hash)));
+  const x = hash.match(/^#\/exams(?:\/(\d+))?(?:\/(\d{4}-\d\d-\d\d))?$/);
   const m = hash.match(/^#\/p\/(\d+)(?:\/(\d+))?$/);
   try {
     if (m) await patientPage(m[1], +m[2]);
@@ -576,6 +683,7 @@ async function route() {
     else if (hash === "#/visits") await listsPage("visits");
     else if (hash === "#/stats") await statsPage();
     else if (hash === "#/data") dataPage();
+    else if (x) await examsPage(+x[1], x[2]);
     else await listsPage("patients");
   } catch { /* 안내는 api() 에서 */ }
   window.scrollTo(0, 0);

@@ -330,7 +330,8 @@ def build_docx(pid):
         parts = []
         if i:  # 재진은 그날 소견을 경과 칸에 함께 적는다
             vitals = [f"{n} {v[k]}" for n, k in (("BP", "bp"), ("PR", "pulse"), ("BT", "temp"),
-                                                 ("Wt", "weight"), ("BST", "glucose")) if v[k]]
+                                                 ("Wt", "weight"), ("BST", "glucose"))
+                      if v[k] and not any(x["visit_date"] == v["visit_date"] and x[k] == v[k] for x in visits[:i])]
             parts += [", ".join(vitals)]
             parts += [f"{n}) {v[k]}" for n, k in (("C/C", "cc"), ("P/I", "pi"), ("Imp", "imp")) if v[k]]
         parts += [v["treatment"], v["rx"] and "Rx) " + rx_text(v["rx"]).replace("\n", " / ")]

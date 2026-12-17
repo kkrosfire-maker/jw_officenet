@@ -18,6 +18,7 @@ h3 { margin: 16px 0 8px; font-size: 15px; color: #173b6c; }
 label { display: block; font-size: 13px; color: #586579; }
 input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid #c3ccd9; border-radius: 6px; font: inherit; color: #1c2430; background: #fff; }
 textarea { resize: vertical; min-height: 70px; }
+textarea.one { min-height: 44px; resize: none; field-sizing: content; display: block; }
 input:focus, select:focus, textarea:focus { outline: 2px solid #2f6fd0; border-color: transparent; }
 .checks { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .checks label { display: flex; align-items: center; gap: 6px; font-size: 16px; color: #1c2430; }
@@ -25,6 +26,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #2f6fd0; border-c
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 button.btn, a.btn { display: inline-block; padding: 9px 18px; border-radius: 6px; border: 1px solid #c3ccd9; background: #fff; color: #1c2430; font: inherit; cursor: pointer; text-decoration: none; }
 button.btn.main, a.btn.main { background: #1f5fbf; border-color: #1f5fbf; color: #fff; font-weight: bold; }
+summary.btn { display: inline-block; list-style: none; padding: 9px 18px; border-radius: 6px; border: 1px solid #c3ccd9; background: #fff; cursor: pointer; user-select: none; }
+summary.btn::-webkit-details-marker { display: none; }
+summary.btn::after { content: " ▼"; font-size: 12px; }
+details[open] > summary.btn::after { content: " ▲"; }
+summary.btn.main { background: #1f5fbf; border-color: #1f5fbf; color: #fff; font-weight: bold; }
+#vbox[open] > summary { margin-bottom: 14px; }
+button.btn.exam { white-space: nowrap; color: #6b788c; }
+button.btn.exam.has { color: #17509e; border-color: #17509e; font-weight: bold; }
+dialog { width: min(1000px, 94vw); max-height: 90vh; overflow: auto; border: 0; border-radius: 10px; padding: 18px; color: inherit; }
+dialog::backdrop { background: rgba(20,30,45,.5); }
+.examitem { border-top: 1px solid #e6ebf2; padding: 10px 0; }
+.examitem p { margin: 6px 0; white-space: pre-wrap; }
+.shots { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.shots a { width: 280px; color: #586579; text-decoration: none; overflow-wrap: anywhere; }
+.shots img, .shots .pdf { display: flex; align-items: center; justify-content: center; width: 100%; height: 220px; object-fit: contain; background: #11161d; color: #fff; border-radius: 6px; }
 button.btn.danger { color: #b3261e; border-color: #e5b4b0; }
 .searchbar { display: flex; gap: 10px; align-items: center; }
 .searchbar input { flex: 1; min-width: 0; }
@@ -42,12 +58,12 @@ button.btn.small, a.btn.small { padding: 4px 12px; font-size: 14px; }
 .withbtn .btn { white-space: nowrap; }
 #found { margin-top: 12px; padding: 12px 14px; background: #f3f7fd; border: 1px solid #c9daf2; border-radius: 8px; max-height: 460px; overflow: auto; }
 .person { border-top: 1px solid #c9daf2; margin-top: 10px; }
-.person .visit { margin-left: 12px; }
 .lastvisit { margin: 10px 0; }
 table.list { table-layout: fixed; }
 table.list.patients { min-width: 640px; }
 table.list.visits { min-width: 1000px; }
 table.list th, table.list td { padding: 7px 5px; }
+table.list td { vertical-align: baseline; } /* 진료를 펼쳐도 성명 등은 첫 줄에 */
 table.list td.wrap, table.list td.name { white-space: normal; overflow-wrap: anywhere; word-break: keep-all; }
 table.list td.long-name { font-size: 80%; line-height: 1.3; }
 table.list td.long { overflow-wrap: anywhere; }
@@ -66,8 +82,12 @@ th { font-size: 13px; color: #586579; }
 td.long { white-space: normal; min-width: 90px; }
 tr.link { cursor: pointer; }
 tr.link:hover { background: #eef4fd; }
-.visit { border-top: 1px solid #e6ebf2; padding: 10px 0; }
-.visit p { margin: 4px 0; white-space: pre-wrap; }
+table.history { table-layout: fixed; min-width: 900px; }
+table.history td { white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+table.history tr.day td { background: #eef3fa; white-space: normal; }
+table.history tr.day .fold { align-items: center; }
+table.history .vital { margin-left: 10px; font-size: 14px; }
+h3 .muted { font-weight: normal; }
 .muted { color: #6b788c; font-size: 14px; }
 .tag { display: inline-block; background: #fdeceb; color: #9c1f18; border-radius: 5px; padding: 1px 8px; margin: 0 4px 4px 0; font-size: 14px; }
 .rx-row { display: grid; grid-template-columns: 3fr 1.2fr 1fr 1fr auto; gap: 6px; margin-bottom: 6px; }

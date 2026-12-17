@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import db
 import reports
 
-VERSION = "1.4"
+VERSION = "1.5"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 LOCAL = ("127.0.0.1", "::1")
@@ -39,7 +39,7 @@ def create_app(test=False):
         key = secrets.token_hex(32)
         db.set_setting("secret_key", key)
     app.secret_key = key
-    app.config.update(SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=20 * 1024 * 1024)
+    app.config.update(SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=100 * 1024 * 1024)
     app.json.ensure_ascii = False
 
     @app.before_request
@@ -63,6 +63,10 @@ def create_app(test=False):
     @app.errorhandler(db.Conflict)
     def conflict(e):
         return jsonify(error=str(e)), 409
+
+    @app.errorhandler(413)
+    def too_large(e):
+        return jsonify(error="파일이 너무 큽니다. 한 번에 100MB 까지 올릴 수 있습니다."), 413
 
     def body():
         data = request.get_json(silent=True)
@@ -178,9 +182,28 @@ def create_app(test=False):
 
     @app.delete("/api/patients/<int:pid>")
     def delete_patient(pid):
-        with db.connect() as con:
-            con.execute("DELETE FROM patients WHERE id=?", (pid,))
+        db.delete_patient(pid)
         return jsonify(ok=True)
+
+    @app.get("/api/exams")
+    def exams():
+        return jsonify(db.exams())
+
+    @app.post("/api/patients/<int:pid>/exams")
+    def add_exam(pid):
+        return jsonify(id=db.add_exam(pid, request.form, request.files.getlist("files")))
+
+    @app.delete("/api/exams/<int:eid>")
+    def delete_exam(eid):
+        db.delete_exam(eid)
+        return jsonify(ok=True)
+
+    @app.get("/exam-file/<int:fid>")
+    def exam_file(fid):
+        path, name, mime = db.exam_file(fid)
+        response = send_file(path, mimetype=mime, download_name=name)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @app.get("/api/stats")
     def stats():
