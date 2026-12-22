@@ -280,8 +280,9 @@ class Pet(QWidget):
         self._frame.setInterval(16 if min(now - self._hop_at, now - self._pulse_at) < 1.5 else 60)  # 평소엔 천천히 그려 PC 부담을 줄인다
         self.update()
 
-    def wander(self):
-        """말풍선 가로 범위 안에서 왼쪽 → 오른쪽 → 가운데로 돌아온다. 말풍선은 가만히 둔다."""
+    def wander(self, side=0):
+        """말풍선 가로 범위 안에서 움직인다. side=0 이면 왼쪽 → 오른쪽 → 가운데, -1/1 이면 그쪽 끝까지 갔다 돌아온다.
+        말풍선은 가만히 둔다."""
         self._stop_wander()
         if self._press:
             return
@@ -294,9 +295,13 @@ class Pet(QWidget):
         home = self._home = self.x()
         lo = max(bx, scr.left())
         hi = min(bx + self.bubble.WIDTH, scr.right() + 1) - self.width()
-        if hi - lo < 20:
+        if side == 0 and hi - lo < 20:
             return
-        keys = [(0, home), (.25, lo), (.7, hi), (1, home)]  # (진행 비율, 창의 x)
+        far = round(self._w * .5)  # 한쪽으로 갔다 올 때 거리: 양쪽 똑같이 (말풍선 폭은 캐릭터 기준 한쪽으로 치우쳐 있다)
+        left, right = max(home - far, scr.left()), min(home + far, scr.right() + 1 - self.width())
+        keys = {0: [(0, home), (.25, lo), (.7, hi), (1, home)],
+                -1: [(0, home), (.5, left), (1, home)],
+                1: [(0, home), (.5, right), (1, home)]}[side]  # (진행 비율, 창의 x)
 
         def step(t):
             if self._press:
@@ -310,7 +315,7 @@ class Pet(QWidget):
                     self.move(nx, self.y())
                     return
 
-        a = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=3600)
+        a = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=3600 if side == 0 else 2000)
         a.valueChanged.connect(step)
         self._wander = a
         a.start()
@@ -509,7 +514,7 @@ class Pet(QWidget):
     # ---- 마우스 ----
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
-            self._stop_wander(False)
+            self._stop_wander()  # 가다 말았으면 제자리로 돌려놓고 시작
             self._face = -1 if e.position().x() < self.width() / 2 else 1  # 누른 쪽을 본다
             self._press = e.globalPosition().toPoint(), self.pos(), False
 
@@ -541,6 +546,7 @@ class Pet(QWidget):
                 self._dbl = False
             else:
                 self.ask()
+                self.wander(self._face)  # 누른 쪽으로 갔다 온다
 
     def contextMenuEvent(self, e):
         self.menu().exec(e.globalPos())
