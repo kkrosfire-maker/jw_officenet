@@ -103,7 +103,7 @@ def _step(page: Page, guard: Optional[Guard], name: str, how: str, fn, clip: Opt
         fn()
     except Exception as e:
         save_debug(page, name, e)
-        if guard is None:
+        if guard is None or page.is_closed():  # 창이 닫혔으면 사용자가 직접 처리할 화면이 없다
             raise
         guard(name, how, e, clip)
 

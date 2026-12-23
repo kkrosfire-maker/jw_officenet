@@ -452,7 +452,19 @@ class App(tk.Tk):
                     ctx.close()
                     ctx, page = visible_page()
                 self.say("메시지 작성 중...")
-                kakao_biz.write_message(page, date, body, guard=self.guard)
+                while True:
+                    try:
+                        kakao_biz.write_message(page, date, body, guard=self.guard)
+                        break
+                    except Exception as e:
+                        if not page.is_closed() or not self.ask(
+                                "yesno", "브라우저 창이 닫힘",
+                                "메시지 작성 중에 브라우저 창이 닫혔습니다.\n\n"
+                                "[예] 창을 다시 열어 메시지 작성부터 이어서 진행\n[아니오] 그만두기"):
+                            raise
+                        ctx.close()
+                        ctx, page = visible_page()
+                        self.say("창을 다시 열어 메시지를 작성합니다...")
                 self.say("✔ 메시지 작성 완료. 브라우저에서 내용을 확인하고 '다음'으로 진행해 발송하세요.")
                 self.say("   (창을 닫으면 종료됩니다)")
                 self.q.put(("done", "완료되었습니다.\n\n열려 있는 브라우저에서 내용을 확인하고\n'다음'으로 진행해 발송해 주세요."))
