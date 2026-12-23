@@ -10,24 +10,29 @@ import time
 import traceback
 from datetime import datetime
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTime, QTimer, QVariantAnimation
-from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTime, QTimer, QUrl, QVariantAnimation
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSystemTrayIcon, QTimeEdit, QVBoxLayout,
-                               QWidget)
+                               QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSystemTrayIcon, QTextEdit,
+                               QTimeEdit, QVBoxLayout, QWidget)
 
 import brain
+import chat
+import history
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
 SETTINGS = os.path.join(DATA_DIR, "settings.json")
 MEMO = os.path.join(DATA_DIR, "memo.json")
 LOG = os.path.join(DATA_DIR, "error.log")
+HISTORY = os.path.join(DATA_DIR, "history.json")
 WIN = sys.platform == "win32"
 RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "JWUniusTodoSecretary"
 TODO_TITLES = ("정원유니어스 프로그램 보드", "오늘의 할 일")
 
 GREEN, INK, SOFT, LATE, BLUE = "#0D4A32", "#1F2A24", "#5E8168", "#B3261E", "#1A5FB4"
+GREEN_BUTTON = (f"QPushButton{{background:{GREEN};color:#fff;border:1px solid {GREEN};border-radius:8px;padding:4px 12px;font-size:12px;}}"
+                f"QPushButton:hover{{background:#0A3A28;}}QPushButton:disabled{{background:#A9BDB2;border-color:#A9BDB2;}}")
 BASE_FLAGS = Qt.FramelessWindowHint | Qt.Tool | Qt.NoDropShadowWindowHint
 SIZES = (("작게", 140), ("보통", 190), ("크게", 260))
 EVERY = ((0, "끔"), (30, "30분마다"), (60, "1시간마다"), (120, "2시간마다"), (180, "3시간마다"))
@@ -54,11 +59,54 @@ def log_error(kind, value, tb):
         f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}]\n" + "".join(traceback.format_exception(kind, value, tb)))
 
 
+def open_in_claude(question):
+    """Claude 앱을 켜고 질문을 넣어 보낸다. 앱이 없으면 브라우저에 채우기만 한다. 열었으면 True."""
+    link = chat.app_link(question)
+    if QDesktopServices.openUrl(QUrl.fromEncoded(link.encode())):
+        if WIN:  # 앱이 뜨기를 기다려야 해서 따로 실행한다
+            subprocess.Popen([sys.executable, os.path.join(HERE, "send_app.py"), question])
+        return True
+    return QDesktopServices.openUrl(QUrl.fromEncoded(link.replace("claude://", "https://", 1).encode()))
+
+
+class AskBox(QTextEdit):
+    """질문 입력칸. 긴 글은 아래 줄로 넘어가고 칸이 그만큼 커진다. Enter 는 보내기, Shift+Enter 는 줄바꿈."""
+    MAX = 300  # 이보다 길면 칸 안에서 스크롤
+
+    def __init__(self, width, on_send, on_grow):
+        super().__init__()
+        self._on_send, self._on_grow = on_send, on_grow
+        self.setAcceptRichText(False)
+        self.setTabChangesFocus(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setPlaceholderText("무엇이든 물어보세요…")
+        self.setStyleSheet(f"QTextEdit{{border:1px solid #BFD3C7;border-radius:8px;padding:1px 4px;font-size:13px;color:{INK};background:#F7FAF8;}}"
+                           f"QTextEdit:focus{{border:1px solid {GREEN};background:#fff;}}")
+        self.setFixedWidth(width)
+        self.ensurePolished()
+        self.document().setDefaultFont(self.font())
+        self.document().setTextWidth(width - 12)
+        self._fit()
+        self.document().documentLayout().documentSizeChanged.connect(lambda _: self._fit())  # 한글 조합 중인 글자도 센다
+
+    def _fit(self):
+        h = min(int(self.document().size().height()) + 6, self.MAX)
+        if h != self.height() or self.minimumHeight() != h:
+            self.setFixedHeight(h)
+            self._on_grow()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not e.modifiers() & Qt.ShiftModifier:
+            self._on_send()
+        else:
+            super().keyPressEvent(e)
+
+
 class Bubble(QWidget):
     """말풍선. 꼬리는 늘 캐릭터 쪽을 향한다."""
-    PAD, TAIL, WIDTH = 16, 14, 310
+    PAD, TAIL, WIDTH, ANSWER_MAX = 16, 14, 310, 280
 
-    def __init__(self, on_open, on_later, on_check):
+    def __init__(self, on_open, on_later, on_check, on_ask, on_close, on_history=None):
         super().__init__(None, BASE_FLAGS | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)  # 일하던 창의 입력을 뺏지 않는다
@@ -66,6 +114,8 @@ class Bubble(QWidget):
         self._box = QVBoxLayout(self)
         self._box.setSpacing(5)
         self._on_open, self._on_later, self._on_check = on_open, on_later, on_check
+        self._on_ask, self._on_history = on_ask, on_history
+        self.input = None
         self._timer = QTimer(self, singleShot=True, timeout=self.hide)
         self.setFixedWidth(self.WIDTH)
         self._x = QPushButton("✕", self)  # 우상단 닫기 버튼 (레이아웃 밖에 얹는다)
@@ -74,7 +124,7 @@ class Bubble(QWidget):
         self._x.setFocusPolicy(Qt.NoFocus)
         self._x.setStyleSheet(f"QPushButton{{border:none;background:transparent;color:{SOFT};font-size:13px;font-weight:700;border-radius:11px;}}"
                               f"QPushButton:hover{{background:#EAF1ED;color:{GREEN};}}")
-        self._x.clicked.connect(self.hide)
+        self._x.clicked.connect(lambda: (self.hide(), on_close()))
 
     def _clear(self, layout):
         while layout.count():
@@ -92,9 +142,10 @@ class Bubble(QWidget):
         lb.setStyleSheet(css)
         return lb
 
-    def say(self, msg, buttons, seconds):
+    def say(self, msg, buttons, seconds, ask=False):
         self.hide()  # 떠 있는 채로 내용을 갈면 새 글자가 크기 계산에서 빠져 빈 말풍선이 된다
         self._clear(self._box)
+        self.input = None
         inner = self.WIDTH - self.PAD * 2
         title = self._label(msg["title"], f"color:{INK};font-size:14px;font-weight:700;")
         title.setFixedWidth(inner - 18)  # 오른쪽은 ✕ 자리
@@ -111,6 +162,8 @@ class Bubble(QWidget):
             row.addWidget(body, 1, Qt.AlignTop)
             row.addWidget(chip, 0, Qt.AlignTop)
             self._box.addLayout(row)
+        if msg.get("answer"):
+            self._answer(msg["answer"], msg["question"], inner)
         if msg["foot"]:
             self._box.addWidget(self._label(msg["foot"], f"color:{SOFT};font-size:12px;"))
         if buttons:
@@ -128,9 +181,60 @@ class Bubble(QWidget):
                 row.addWidget(b)
             row.addStretch(1)
             self._box.addLayout(row)
+        if ask:
+            self.input = AskBox(inner, self._send, self._regrow)
+            self._box.addWidget(self.input)
+            past = QPushButton("지난 질문 보기")
+            past.setCursor(Qt.PointingHandCursor)
+            past.setFocusPolicy(Qt.NoFocus)
+            past.setStyleSheet(f"QPushButton{{border:none;background:transparent;color:{SOFT};font-size:11px;padding:0;text-decoration:underline;}}"
+                               f"QPushButton:hover{{color:{GREEN};}}")
+            past.clicked.connect(lambda: (self.hide(), self._on_history()))
+            self._box.addWidget(past, 0, Qt.AlignRight)
         self._timer.stop()
         if seconds:
             self._timer.start(seconds * 1000)
+
+    def _answer(self, text, question, width):
+        """긴 답은 말풍선 안에서 스크롤한다. 끌어서 골라 복사할 수도 있다."""
+        view = QTextEdit()
+        view.setReadOnly(True)
+        view.setStyleSheet(f"QTextEdit{{border:none;background:transparent;color:{INK};font-size:13px;}}")
+        view.setPlainText(text)
+        view.setFixedWidth(width)
+        view.ensurePolished()
+        view.document().setDefaultFont(view.font())
+        view.document().setTextWidth(width - 18)  # 스크롤 막대 자리
+        view.setFixedHeight(min(int(view.document().size().height()) + 4, self.ANSWER_MAX))
+        self._box.addWidget(view)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addStretch(1)
+        more, copy = QPushButton("Claude로 전송"), QPushButton("복사")
+        for b in (more, copy):
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setStyleSheet(f"QPushButton{{background:#fff;color:{GREEN};border:1px solid {GREEN};border-radius:8px;padding:3px 10px;font-size:12px;}}"
+                            f"QPushButton:hover{{background:#EAF1ED;}}")
+            row.addWidget(b)
+        more.setStyleSheet(GREEN_BUTTON)
+        more.setToolTip("Claude 앱의 새 대화에 이 질문을 보냅니다")
+        more.clicked.connect(lambda: open_in_claude(question) and self.hide())
+        copy.clicked.connect(lambda: (QApplication.clipboard().setText(text), copy.setText("복사됨")))
+        self._box.addLayout(row)
+
+    def _send(self):
+        text = self.input.toPlainText().strip()
+        if text:  # 입력칸이 처리를 마친 뒤에 말풍선을 바꾼다
+            QTimer.singleShot(0, lambda: self._on_ask(text))
+
+    def typing(self):
+        return self.isVisible() and self.input is not None and bool(self.input.toPlainText())
+
+    def focus_input(self):
+        if self.input:
+            self.activateWindow()
+            self.input.setFocus()
 
     def _check_box(self, tid, body):
         """누르면 완료, 다시 누르면 취소."""
@@ -159,6 +263,7 @@ class Bubble(QWidget):
 
     def place(self, head, screen):
         """head = 캐릭터가 화면에서 차지하는 QRect. 위에 자리가 없으면 아래에 놓는다."""
+        self._at = head, screen
         p, t = self.PAD, self.TAIL
         self._box.setContentsMargins(p, p - 3, p, p + t - 3)
         self._box.activate()
@@ -175,6 +280,11 @@ class Bubble(QWidget):
         self._tail_x = min(max(cx - x, 30), self.WIDTH - 30)
         self.move(x, y)
         self.update()
+
+    def _regrow(self):
+        """입력칸 줄 수가 바뀌면 아래 끝은 그대로 두고 위로 늘린다."""
+        if self.isVisible():
+            self.place(*self._at)
 
     def paintEvent(self, _):
         q = QPainter(self)
@@ -244,9 +354,12 @@ class Pet(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setWindowTitle("할 일 비서")
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("클릭: 남은 일 보기 · 끌기: 자리 옮기기 · 오른쪽 클릭: 메뉴")
+        self.setToolTip("클릭: 남은 일 보기·물어보기 · 끌기: 자리 옮기기 · 오른쪽 클릭: 메뉴")
         self._src = [QPixmap(os.path.join(HERE, "assets", n)) for n in ("tiger.png", "tiger_blink.png")]
-        self.bubble = Bubble(self.open_todo, lambda: self.later(30), self.check)
+        self.chat = chat.Chat(os.path.join(DATA_DIR, "chat"), self)
+        self._answering = False  # 말풍선에 Claude 문답이 떠 있는지
+        self.bubble = Bubble(self.open_todo, lambda: self.later(30), self.check, self.talk, self.chat.cancel, self.open_history)
+        self._history = None
         self._t0, self._hop_at, self._blink_until, self._blink_next = time.monotonic(), -9.0, 0.0, 3.0
         self._press = None
         self._wander = None
@@ -395,8 +508,9 @@ class Pet(QWidget):
         q.drawPixmap(QPointF(-self._w / 2, -self._h), self._img[1 if now < self._blink_until else 0])
 
     # ---- 말하기 ----
-    def say(self, msg, buttons=True, seconds=0, sound=False):
-        self.bubble.say(msg, buttons, seconds)
+    def say(self, msg, buttons=True, seconds=0, sound=False, ask=False):
+        self._answering = False
+        self.bubble.say(msg, buttons, seconds, ask)
         self._place_bubble()
         self.bubble.show()
         self.bubble.raise_()
@@ -420,6 +534,9 @@ class Pet(QWidget):
     def _tick_brain(self):
         if self._press or QApplication.activeModalWidget():
             return
+        # 답을 기다리거나 읽는 중, 글을 쓰는 중에는 알림으로 덮지 않고 닫힌 뒤에 알린다
+        if self.chat.busy or self.bubble.typing() or (self._answering and self.bubble.isVisible()):
+            return
         now = datetime.now()
         tasks = self._tasks(now)
         if not self.reader.ready:
@@ -438,8 +555,47 @@ class Pet(QWidget):
 
     def ask(self):
         """캐릭터를 눌렀을 때: 늘 남은 일을 말한다. 말풍선은 ✕ 를 누를 때까지 떠 있다."""
+        if self.chat.busy:  # 답을 기다리는 중이면 그 말풍선을 다시 보여준다
+            return self._talking(self._question)
         now = datetime.now()
-        self.say(brain.speech("ask", self._tasks(now), now), seconds=0)
+        self.say(brain.speech("ask", self._tasks(now), now), seconds=0, ask=True)
+        self.bubble.focus_input()
+
+    # ---- Claude ----
+    def talk(self, question):
+        """입력칸에 적은 말. 할 일을 달라면 바로 보여주고, 나머지는 Claude 에게 묻는다."""
+        if chat.is_todo_request(question):
+            return self.ask()
+        self._question = question
+        self._talking(question)
+        self.chat.ask(question, self._answered)
+
+    def _talking(self, question):
+        short = question if len(question) <= 60 else question[:60] + "…"
+        self.say({"title": short, "lines": [], "foot": "음… 생각 중이에요 🐯"}, buttons=False)
+        self._answering = True
+
+    def _answered(self, ok, text):
+        try:
+            history.add(HISTORY, self._question, text)
+        except OSError:  # 기록을 못 남겨도 답은 보여준다
+            log_error(*sys.exc_info())
+        if self._history and self._history.isVisible():
+            self._history.reload()
+        short = self._question if len(self._question) <= 60 else self._question[:60] + "…"
+        self.say({"title": short, "lines": [], "answer": text, "question": self._question, "foot": ""}, buttons=False, ask=True)
+        self._answering = True
+        if QApplication.activeWindow() in (self, self.bubble):  # 다른 일을 하는 중이면 입력을 뺏지 않는다
+            self.bubble.focus_input()
+
+    def open_history(self):
+        """질문 기록 창. 알림을 막지 않게 따로 띄워 둔다."""
+        if not self._history:
+            self._history = history.HistoryDialog(HISTORY, open_in_claude, GREEN_BUTTON)
+        self._history.reload()
+        self._history.show()
+        self._history.raise_()
+        self._history.activateWindow()
 
     def check(self, tid, done):
         """말풍선에서 완료 체크·취소. 기록했으면 True."""
@@ -470,6 +626,7 @@ class Pet(QWidget):
         m = QMenu()
         m.addAction("남은 일 알려줘", lambda: (self.bubble.hide(), self.ask()))
         m.addAction("할 일 열기", self.open_todo)
+        m.addAction("지난 질문 보기", self.open_history)
         sub = m.addMenu("나중에 다시 알려줘")
         for n, name in ((10, "10분 뒤"), (30, "30분 뒤"), (60, "1시간 뒤"), (120, "2시간 뒤")):
             sub.addAction(name, lambda n=n: self.later(n))
