@@ -11,7 +11,7 @@ import traceback
 from datetime import datetime
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTime, QTimer, QUrl, QVariantAnimation
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QSystemTrayIcon, QTextEdit,
                                QTimeEdit, QVBoxLayout, QWidget)
@@ -29,6 +29,7 @@ HISTORY = os.path.join(DATA_DIR, "history.json")
 WIN = sys.platform == "win32"
 RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "JWUniusTodoSecretary"
 TODO_TITLES = ("정원유니어스 프로그램 보드", "오늘의 할 일")
+TURNS = 30  # 말풍선에 쌓아 두는 문답 수
 
 GREEN, INK, SOFT, LATE, BLUE = "#0D4A32", "#1F2A24", "#5E8168", "#B3261E", "#1A5FB4"
 GREEN_BUTTON = (f"QPushButton{{background:{GREEN};color:#fff;border:1px solid {GREEN};border-radius:8px;padding:4px 12px;font-size:12px;}}"
@@ -104,7 +105,7 @@ class AskBox(QTextEdit):
 
 class Bubble(QWidget):
     """말풍선. 꼬리는 늘 캐릭터 쪽을 향한다."""
-    PAD, TAIL, WIDTH, ANSWER_MAX = 16, 14, 310, 280
+    PAD, TAIL, WIDTH, CHAT_MAX = 16, 14, 310, 560  # 문답은 CHAT_MAX 까지 늘어나고 그 뒤로는 스크롤
 
     def __init__(self, on_open, on_later, on_check, on_ask, on_close, on_history=None):
         super().__init__(None, BASE_FLAGS | Qt.WindowStaysOnTopHint)
@@ -115,7 +116,7 @@ class Bubble(QWidget):
         self._box.setSpacing(5)
         self._on_open, self._on_later, self._on_check = on_open, on_later, on_check
         self._on_ask, self._on_history = on_ask, on_history
-        self.input = None
+        self.input = self._view = None
         self._timer = QTimer(self, singleShot=True, timeout=self.hide)
         self.setFixedWidth(self.WIDTH)
         self._x = QPushButton("✕", self)  # 우상단 닫기 버튼 (레이아웃 밖에 얹는다)
@@ -145,7 +146,7 @@ class Bubble(QWidget):
     def say(self, msg, buttons, seconds, ask=False):
         self.hide()  # 떠 있는 채로 내용을 갈면 새 글자가 크기 계산에서 빠져 빈 말풍선이 된다
         self._clear(self._box)
-        self.input = None
+        self.input = self._view = None
         inner = self.WIDTH - self.PAD * 2
         title = self._label(msg["title"], f"color:{INK};font-size:14px;font-weight:700;")
         title.setFixedWidth(inner - 18)  # 오른쪽은 ✕ 자리
@@ -162,8 +163,8 @@ class Bubble(QWidget):
             row.addWidget(body, 1, Qt.AlignTop)
             row.addWidget(chip, 0, Qt.AlignTop)
             self._box.addLayout(row)
-        if msg.get("answer"):
-            self._answer(msg["answer"], msg["question"], inner)
+        if msg.get("turns"):
+            self._talk_view(msg["turns"], inner)
         if msg["foot"]:
             self._box.addWidget(self._label(msg["foot"], f"color:{SOFT};font-size:12px;"))
         if buttons:
@@ -195,18 +196,35 @@ class Bubble(QWidget):
         if seconds:
             self._timer.start(seconds * 1000)
 
-    def _answer(self, text, question, width):
-        """긴 답은 말풍선 안에서 스크롤한다. 끌어서 골라 복사할 수도 있다."""
-        view = QTextEdit()
+    def _talk_view(self, turns, width):
+        """나눈 문답을 차례로 쌓아 보여준다. turns = [(질문, 답)], 답을 기다리는 중이면 답은 None.
+        끌어서 골라 복사할 수도 있다."""
+        view = self._view = QTextEdit()
         view.setReadOnly(True)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         view.setStyleSheet(f"QTextEdit{{border:none;background:transparent;color:{INK};font-size:13px;}}")
-        view.setPlainText(text)
         view.setFixedWidth(width)
         view.ensurePolished()
         view.document().setDefaultFont(view.font())
+        asked, said = QTextCharFormat(), QTextCharFormat()
+        asked.setForeground(QColor(GREEN))
+        asked.setFontWeight(700)
+        said.setForeground(QColor(INK))
+        cur = QTextCursor(view.document())
+        for i, (question, answer) in enumerate(turns):
+            if i:
+                cur.insertText("\n\n", said)
+            self._last_at = cur.position()  # 새 문답이 시작하는 자리
+            cur.insertText("Q. " + question, asked)
+            if answer is not None:
+                cur.insertText("\n" + answer, said)
         view.document().setTextWidth(width - 18)  # 스크롤 막대 자리
-        view.setFixedHeight(min(int(view.document().size().height()) + 4, self.ANSWER_MAX))
+        self._full = min(int(view.document().size().height()) + 4, self.CHAT_MAX)
+        view.setFixedHeight(self._full)
         self._box.addWidget(view)
+        question, text = turns[-1]
+        if text is None:
+            return
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addStretch(1)
@@ -266,8 +284,13 @@ class Bubble(QWidget):
         self._at = head, screen
         p, t = self.PAD, self.TAIL
         self._box.setContentsMargins(p, p - 3, p, p + t - 3)
-        self._box.activate()
-        h = max(self._box.sizeHint().height(), self._box.totalHeightForWidth(self.WIDTH))
+        if self._view:
+            self._view.setFixedHeight(self._full)
+        h = self._height()
+        over = h - max(head.top() - screen.top(), screen.bottom() - head.bottom())
+        if self._view and over > 0:  # 화면이 낮으면 화면 안에 들어갈 만큼만 늘린다
+            self._view.setFixedHeight(max(self._full - over, 80))
+            h = self._height()
         self._down = head.top() - h >= screen.top()
         if not self._down:
             self._box.setContentsMargins(p, p + t - 3, p, p - 3)
@@ -280,6 +303,18 @@ class Bubble(QWidget):
         self._tail_x = min(max(cx - x, 30), self.WIDTH - 30)
         self.move(x, y)
         self.update()
+
+    def _height(self):
+        self._box.invalidate()
+        self._box.activate()
+        return max(self._box.sizeHint().height(), self._box.totalHeightForWidth(self.WIDTH))
+
+    def show_latest(self):
+        """마지막 질문이 위에 오게 내린다. 답이 짧으면 맨 아래가 보인다. 화면에 띄운 뒤에 부른다."""
+        v = self._view
+        if v:
+            block = v.document().findBlock(self._last_at)
+            v.verticalScrollBar().setValue(int(v.document().documentLayout().blockBoundingRect(block).top()))
 
     def _regrow(self):
         """입력칸 줄 수가 바뀌면 아래 끝은 그대로 두고 위로 늘린다."""
@@ -358,6 +393,7 @@ class Pet(QWidget):
         self._src = [QPixmap(os.path.join(HERE, "assets", n)) for n in ("tiger.png", "tiger_blink.png")]
         self.chat = chat.Chat(os.path.join(DATA_DIR, "chat"), self)
         self._answering = False  # 말풍선에 Claude 문답이 떠 있는지
+        self._turns = []  # 켜져 있는 동안 나눈 문답 (말풍선에 쌓아 보여준다)
         self.bubble = Bubble(self.open_todo, lambda: self.later(30), self.check, self.talk, self.chat.cancel, self.open_history)
         self._history = None
         self._t0, self._hop_at, self._blink_until, self._blink_next = time.monotonic(), -9.0, 0.0, 3.0
@@ -513,6 +549,7 @@ class Pet(QWidget):
         self.bubble.say(msg, buttons, seconds, ask)
         self._place_bubble()
         self.bubble.show()
+        self.bubble.show_latest()
         self.bubble.raise_()
         self.raise_()
         self.pulse() if sound else self.hop()  # 알림은 커졌다 작아지고, 눌렀을 땐 폴짝
@@ -571,9 +608,11 @@ class Pet(QWidget):
         self.chat.ask(question, self._answered)
 
     def _talking(self, question):
-        short = question if len(question) <= 60 else question[:60] + "…"
-        self.say({"title": short, "lines": [], "foot": "음… 생각 중이에요 🐯"}, buttons=False)
+        self._say_talk(self._turns + [(question, None)], "음… 생각 중이에요 🐯")
         self._answering = True
+
+    def _say_talk(self, turns, foot="", ask=False):
+        self.say({"title": "나눈 이야기", "lines": [], "turns": turns, "foot": foot}, buttons=False, ask=ask)
 
     def _answered(self, ok, text):
         try:
@@ -582,8 +621,8 @@ class Pet(QWidget):
             log_error(*sys.exc_info())
         if self._history and self._history.isVisible():
             self._history.reload()
-        short = self._question if len(self._question) <= 60 else self._question[:60] + "…"
-        self.say({"title": short, "lines": [], "answer": text, "question": self._question, "foot": ""}, buttons=False, ask=True)
+        self._turns = (self._turns + [(self._question, text)])[-TURNS:]
+        self._say_talk(self._turns, ask=True)
         self._answering = True
         if QApplication.activeWindow() in (self, self.bubble):  # 다른 일을 하는 중이면 입력을 뺏지 않는다
             self.bubble.focus_input()
