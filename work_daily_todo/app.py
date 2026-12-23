@@ -39,8 +39,8 @@ class Api:
     def add(self, text, parent=None, due=None, repeat=None):
         return self._do(self._ledger.add, text, parent, due, repeat)
 
-    def toggle(self, tid):
-        return self._do(self._ledger.toggle, tid)
+    def set_done(self, tid, done):
+        return self._do(self._ledger.set_done, tid, done)
 
     def edit(self, tid, text):
         return self._do(self._ledger.edit, tid, text)
@@ -122,6 +122,7 @@ class Api:
         if not dest:
             return {"ok": False, "cancel": True}
         try:
+            self._ledger.view()  # 비서에서 체크한 것까지 담는다
             n, done_ids = build_excel(self._ledger.tasks, start, end, dest, date.fromisoformat(self._ledger.today()))
         except PermissionError:
             return {"ok": False, "error": "엑셀 파일이 열려 있어요. 닫고 다시 저장해 주세요."}

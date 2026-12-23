@@ -1,10 +1,14 @@
 """할 일 장부 - 할 일의 규칙(구역 분류·반복 루틴 갱신·완료·보관·D-day)을 한 곳에 모은 모듈.
-화면(pywebview)과 파일 저장을 모르기 때문에 날짜(clock)와 저장소(store)를 바꿔 끼워 테스트할 수 있다."""
+화면(pywebview)과 파일 저장을 모르기 때문에 날짜(clock)와 저장소(store)를 바꿔 끼워 테스트할 수 있다.
+할 일 앱과 비서가 같은 파일을 쓰므로, 바꿀 때는 늘 잠그고 → 새로 읽고 → 바꾸고 → 저장한다."""
 import json
 import os
 import calendar
+import time
 import uuid
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta
+from functools import wraps
 
 WEEKDAY = "월화수목금토일"
 
@@ -86,11 +90,34 @@ class JsonStore:
     def __init__(self, path):
         self.path = path
 
+    @contextmanager
+    def lock(self, timeout=5.0):
+        """다른 프로그램이 저장하는 동안 기다린다. 잠금 파일은 프로그램이 죽으면 저절로 풀린다."""
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path + ".lock", "a+b") as f:
+            end = time.monotonic() + timeout
+            while True:
+                try:
+                    _lock_file(f, True)
+                    break
+                except OSError:
+                    if time.monotonic() > end:
+                        raise
+                    time.sleep(.05)
+            try:
+                yield
+            finally:
+                _lock_file(f, False)
+
     def load(self):
+        """파일이 없으면 빈 목록. 잠깐 못 읽는 것(OSError)은 빈 목록으로 치지 않는다: 그대로 저장하면 기록이 지워진다."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 return json.load(f)["tasks"]
-        except (OSError, ValueError, KeyError):
+        except FileNotFoundError:
+            return []
+        except (ValueError, KeyError):  # 깨진 파일은 옆에 남겨 두고 새로 시작한다
+            os.replace(self.path, f"{self.path}.broken_{datetime.now():%y%m%d_%H%M%S}")
             return []
 
     def save(self, tasks):
@@ -98,7 +125,34 @@ class JsonStore:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"tasks": tasks}, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        for left in range(20, -1, -1):
+            try:
+                os.replace(tmp, self.path)
+                return
+            except PermissionError:  # 다른 프로그램이 읽는 순간에는 바꿔치기가 거절된다
+                if not left:
+                    raise
+                time.sleep(.05)
+
+
+def _lock_file(f, on):
+    f.seek(0)
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+
+
+def _fresh(method):
+    """저장소를 잠그고 최신 목록을 읽은 다음 실행한다."""
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        with self._lock():
+            self._reload()
+            return method(self, *args, **kwargs)
+    return run
 
 
 class MemoryStore:
@@ -119,12 +173,17 @@ class MemoryStore:
 class Ledger:
     def __init__(self, store, clock=datetime.now):
         self._store, self._clock = store, clock
-        self.tasks = store.load()
+        self._lock = getattr(store, "lock", nullcontext)
+        with self._lock():
+            self._reload()
+            self._store.save(self.tasks)
+
+    def _reload(self):
+        self.tasks = self._store.load()
         for t in self.tasks:  # 완료일을 정하지 않은 일은 만든 날이 기준(D-0 부터 시작)
             t["due"] = t.get("due") or t["date"]
             if "daily" in t:  # 예전 '매일 반복' 표시를 반복 규칙으로 옮긴다
                 t["repeat"] = "day" if t.pop("daily") else t.get("repeat")
-        self._store.save(self.tasks)
 
     # ---- 시간 ----
     def now(self):
@@ -140,6 +199,7 @@ class Ledger:
     def _save(self):
         self._store.save(self.tasks)
 
+    @_fresh
     def add(self, text, parent=None, due=None, repeat=None):
         text = (text or "").strip()
         repeat = repeat if valid_rule(repeat) else None
@@ -153,30 +213,47 @@ class Ledger:
         """오늘이 회차면 오늘, 아니면 다음 회차."""
         return occ_after(rule, self.now().date() - timedelta(days=1)).isoformat()
 
+    @_fresh
+    def set_done(self, tid, done):
+        """완료(done=True) 또는 완료 취소. 이미 그 상태면 완료 시각을 바꾸지 않는다. 지워졌거나 보관된 일이면 False."""
+        self._roll_routines()
+        t = self._find(tid)
+        if not t or t.get("archived"):
+            return False
+        if bool(t["done_at"]) != bool(done):
+            t["done_at"] = self.now().isoformat() if done else None
+            self._save()
+        return True
+
+    @_fresh
     def toggle(self, tid):
         t = self._find(tid)
         if t:
             t["done_at"] = None if t["done_at"] else self.now().isoformat()
             self._save()
 
+    @_fresh
     def edit(self, tid, text):
         t, text = self._find(tid), (text or "").strip()
         if t and text:
             t["text"] = text
             self._save()
 
+    @_fresh
     def set_note(self, tid, note):
         t = self._find(tid)
         if t:
             t["note"] = note
             self._save()
 
+    @_fresh
     def set_due(self, tid, due):
         t = self._find(tid)
         if t:
             t["due"] = due or t["date"]  # 비우면 만든 날로 되돌린다
             self._save()
 
+    @_fresh
     def set_repeat(self, tid, rule):
         """rule 이 없으면 반복을 끈다. 미완료라면 새 규칙의 첫 회차(오늘 또는 다음 회차)로 마감일을 옮긴다."""
         t = self._find(tid)
@@ -190,6 +267,7 @@ class Ledger:
                     t["date"] = t["due"] = self.today()  # 반복을 끄면 오늘 할 일로 남긴다
             self._save()
 
+    @_fresh
     def reorder(self, ids):
         """한 구역 안에서 끌어서 바꾼 순서(ids, 위에서 아래)를 `order` 로 적는다. 순서를 적지 않은 새 일은 그 뒤에 온다."""
         for i, tid in enumerate(ids):
@@ -198,6 +276,7 @@ class Ledger:
                 t["order"] = i
         self._save()
 
+    @_fresh
     def remove_many(self, ids):
         ids = set(ids)
         self.tasks = [t for t in self.tasks if t["id"] not in ids]
@@ -206,6 +285,7 @@ class Ledger:
                 t["parent"] = None
         self._save()
 
+    @_fresh
     def archive(self, ids):
         """엑셀에 담은 완료 항목을 목록에서 치운다(기록은 남아 다음 엑셀에도 들어간다)."""
         ids = set(ids)
@@ -243,6 +323,7 @@ class Ledger:
             self._save()
 
     # ---- 화면용 ----
+    @_fresh
     def view(self):
         """화면에 보일 목록. section: routine(반복 루틴) / late(밀린 일) / today(오늘) / upcoming(해야 할 일). 지난 완료분은 뺀다.
         미완료는 등록일이 아니라 마감일로 나눈다: 지남 = 밀린 일, 오늘(D-0) = 오늘, 아직(D-1 이상) = 해야 할 일.

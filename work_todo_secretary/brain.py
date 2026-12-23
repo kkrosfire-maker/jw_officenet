@@ -1,5 +1,5 @@
 """비서의 머리 - '오늘의 할 일' 기록을 읽어 언제, 무슨 말을 할지 정한다. 화면(Qt)을 모른다.
-기록(todos.json)은 읽기만 하고 절대 쓰지 않는다. 구역·반복 규칙은 할 일 앱의 ledger.py 를 그대로 빌려 쓴다."""
+쓰는 것은 완료 체크뿐이고, 그것도 할 일 앱의 ledger.py 를 거친다. 구역·반복 규칙도 ledger.py 를 그대로 빌려 쓴다."""
 import importlib.util
 import json
 import os
@@ -74,6 +74,14 @@ class TodoReader:
         except (OSError, ValueError, KeyError):
             pass  # 다음 번에 다시 읽는다
 
+    def set_done(self, tid, done, now):
+        """완료 체크·취소를 기록한다. 지워진 일이면 False, 저장하지 못하면 OSError."""
+        ok = self._mod.Ledger(self._mod.JsonStore(self.path), clock=lambda: now).set_done(tid, done)
+        with open(self.path, "rb") as f:  # 방금 쓴 내용은 1초를 기다리지 않고 바로 반영한다
+            self._raw = f.read()
+        self._stamp = os.stat(self.path).st_mtime
+        return ok
+
     @property
     def ready(self):
         return self._raw is not None
@@ -106,10 +114,10 @@ def _days(t, now):
 
 
 def _lines(g, now, ahead_days):
-    rows = [("late", f"{t['text']}", f"{-_days(t, now)}일 밀림") for t in g["late"]]
-    rows += [("today", t["text"], "오늘") for t in g["left"]]
-    rows += [("today", t["text"], "지난 회차") for t in g["missed"]]
-    rows += [("ahead", t["text"], "내일" if _days(t, now) == 1 else f"{_days(t, now)}일 뒤")
+    rows = [("late", t["text"], f"{-_days(t, now)}일 밀림", t["id"]) for t in g["late"]]
+    rows += [("today", t["text"], "오늘", t["id"]) for t in g["left"]]
+    rows += [("today", t["text"], "지난 회차", t["id"]) for t in g["missed"]]
+    rows += [("ahead", t["text"], "내일" if _days(t, now) == 1 else f"{_days(t, now)}일 뒤", t["id"])
              for t in g["ahead"] if _days(t, now) <= ahead_days]
     more = len(rows) - MAX_LINES
     return rows[:MAX_LINES], (f"외 {more}건이 더 있어요" if more > 0 else "")
@@ -117,7 +125,7 @@ def _lines(g, now, ahead_days):
 
 def speech(kind, tasks, now):
     """kind: morning / lunch / evening / every / ask(직접 물어봄) / again(다시 알림).
-    {"title", "lines": [(종류, 할 일, 꼬리표)], "foot"} 를 돌려준다."""
+    {"title", "lines": [(종류, 할 일, 꼬리표, id)], "foot"} 를 돌려준다."""
     g = sort_out(tasks, now)
     late, left, done = len(g["late"]), len(g["left"]) + len(g["missed"]), len(g["done"])
     n = late + left
@@ -136,7 +144,6 @@ def speech(kind, tasks, now):
             title = f"오늘 {done}건 모두 끝냈어요. 수고하셨어요!" if done else "마무리할 시간이에요. 오늘도 수고하셨어요!"
     elif kind == "every" and first:
         title = f"잠깐만요! '{first['text']}' 아직이에요." + (f" 모두 {n}건 남았어요." if n > 1 else "")
-        rows = [r for r in rows if r[1] != first["text"]]
     elif n:
         title = f"{'다시 알려드려요. ' if kind == 'again' else ''}지금 {n}건 남았어요."
     else:

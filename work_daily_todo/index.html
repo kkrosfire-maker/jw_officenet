@@ -247,7 +247,7 @@ function itemEl(t){
   const late=t.section==='late', done=!!t.done_at;
   shown.push(t.id);
   const row=el('div','item'+(late?' l':'')+(done?' done':'')+(t.parent?' sub':'')+(t.repeat?' dy':''));
-  const cb=el('button','cb',done?'✓':'');cb.title=done?'완료 취소':'완료';cb.onclick=()=>run('toggle',t.id);
+  const cb=el('button','cb',done?'✓':'');cb.title=done?'완료 취소':'완료';cb.onclick=()=>run('set_done',t.id,!done);
   const body=el('div','body'),line=el('div','line');
   if(ui.edit===t.id){
     row.classList.add('editing');
@@ -361,7 +361,9 @@ function render(){
   selDraw();
 }
 
+let rev=0;  // 화면에서 바꾼 횟수. 그 사이에 늦게 도착한 옛 상태를 버린다
 async function run(fn,...a){
+  rev++;
   try{S=await api[fn](...a);render()}catch(e){toast('저장하지 못했어요',true)}
 }
 // 반복 규칙: "day" / "week:0"(월)~"week:6"(일) / "month:1"~"month:31"(31 = 말일)
@@ -437,12 +439,16 @@ $('eGo').onclick=async()=>{
   if(r.ok){S=r.state;render();toast(`${r.count}건 저장했어요 · 완료 항목은 목록에서 치웠어요`)}else if(!r.cancel)toast(r.error||'저장 실패',true);
 };
 
-// 자정 지나면 새 날로 넘기기
-setInterval(async()=>{
-  const ae=document.activeElement;if(ae&&ae.tagName==='TEXTAREA')return;
-  const s=await api.get_state();if(s.today!==S.today){S=s;render()}
-},30000);
-window.addEventListener('focus',async()=>{if(!api)return;const s=await api.get_state();if(s.today!==S.today){S=s;render()}});
+// 비서에서 체크했거나 자정이 지나면 다시 그린다. 글을 쓰거나 끌고 고르는 중에는 건드리지 않는다
+const busy=()=>ui.edit||ui.drag||ui.fu||document.querySelector('dialog[open],#calPop')||document.activeElement?.closest?.('#main textarea,#main input[type=text],#main input.edit');
+const seen=s=>JSON.stringify([s.today,s.tasks]);
+async function sync(){
+  if(!api||!S||busy())return;
+  const at=rev;
+  try{const s=await api.get_state();if(at===rev&&!busy()&&seen(s)!==seen(S)){S=s;render()}}catch(e){}
+}
+setInterval(sync,3000);
+window.addEventListener('focus',sync);
 
 async function boot(a){api=a;S=await api.get_state();render();$('inp').focus()}
 if(window.parent!==window){ // 프로그램 보드의 iframe 안: 상위 창의 pywebview API 를 쓴다

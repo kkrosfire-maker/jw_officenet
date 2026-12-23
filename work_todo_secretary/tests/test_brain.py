@@ -50,6 +50,14 @@ class Speak(unittest.TestCase):
         self.tasks[1]["done_at"] = "2026-12-22T09:29:00"; self.write(); self.r.refresh()
         self.assertEqual(brain.praise(ids, self.r.tasks(self.now), self.now)["title"], "'분리수거' 완료! 이제 1건 남았어요.")
 
+    def test_check_from_bubble(self):
+        line = next(l for l in self.say("ask")["lines"] if l[1] == "분리수거")
+        self.assertTrue(self.r.set_done(line[3], True, self.now))
+        self.assertNotIn("분리수거", [l[1] for l in self.say("ask")["lines"]])
+        self.assertTrue(self.r.set_done(line[3], False, self.now))
+        self.assertIn("분리수거", [l[1] for l in self.say("ask")["lines"]])
+        self.assertFalse(self.r.set_done("없는 일", True, self.now))
+
     def test_broken_file_keeps_last(self):
         self.say("ask")
         with open(self.file, "w") as f: f.write("{")

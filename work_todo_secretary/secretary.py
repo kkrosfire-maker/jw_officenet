@@ -58,14 +58,14 @@ class Bubble(QWidget):
     """말풍선. 꼬리는 늘 캐릭터 쪽을 향한다."""
     PAD, TAIL, WIDTH = 16, 14, 310
 
-    def __init__(self, on_open, on_later):
+    def __init__(self, on_open, on_later, on_check):
         super().__init__(None, BASE_FLAGS | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)  # 일하던 창의 입력을 뺏지 않는다
         self._down, self._tail_x = True, 100
         self._box = QVBoxLayout(self)
         self._box.setSpacing(5)
-        self._on_open, self._on_later = on_open, on_later
+        self._on_open, self._on_later, self._on_check = on_open, on_later, on_check
         self._timer = QTimer(self, singleShot=True, timeout=self.hide)
         self.setFixedWidth(self.WIDTH)
         self._x = QPushButton("✕", self)  # 우상단 닫기 버튼 (레이아웃 밖에 얹는다)
@@ -99,14 +99,15 @@ class Bubble(QWidget):
         title = self._label(msg["title"], f"color:{INK};font-size:14px;font-weight:700;")
         title.setFixedWidth(inner - 18)  # 오른쪽은 ✕ 자리
         self._box.addWidget(title)
-        for kind, text, tag in msg["lines"]:
+        for kind, text, tag, tid in msg["lines"]:
             color = {"late": LATE, "ahead": BLUE}.get(kind, GREEN)
             row = QHBoxLayout()
             row.setSpacing(7)
             chip = self._label(tag, f"color:{color};border:1px solid {color};border-radius:9px;padding:1px 7px;font-size:11px;", False)
             tw = chip.sizeHint().width()
             body = self._label(text, f"color:{INK};font-size:13px;")
-            body.setFixedWidth(inner - tw - 7)
+            body.setFixedWidth(inner - tw - 7 - 25)
+            row.addWidget(self._check_box(tid, body), 0, Qt.AlignTop)
             row.addWidget(body, 1, Qt.AlignTop)
             row.addWidget(chip, 0, Qt.AlignTop)
             self._box.addLayout(row)
@@ -130,6 +131,31 @@ class Bubble(QWidget):
         self._timer.stop()
         if seconds:
             self._timer.start(seconds * 1000)
+
+    def _check_box(self, tid, body):
+        """누르면 완료, 다시 누르면 취소."""
+        b = QPushButton()
+        b.setCheckable(True)
+        b.setFixedSize(18, 18)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setFocusPolicy(Qt.NoFocus)
+        b.setToolTip("완료")
+        b.setStyleSheet(f"QPushButton{{border:2px solid {GREEN};border-radius:9px;background:#fff;color:#fff;font-size:11px;font-weight:700;padding:0;}}"
+                        f"QPushButton:hover{{background:#EAF1ED;}}QPushButton:checked{{background:{GREEN};}}")
+        css = body.styleSheet()
+
+        def clicked(on):
+            if not self._on_check(tid, on):
+                b.setChecked(not on)
+                return
+            b.setText("✓" if on else "")
+            b.setToolTip("완료 취소" if on else "완료")
+            body.setStyleSheet(f"color:{SOFT};font-size:13px;text-decoration:line-through;" if on else css)
+            if self._timer.isActive():
+                self._timer.start()  # 누르는 동안에는 닫히지 않게 시간을 다시 센다
+
+        b.clicked.connect(clicked)
+        return b
 
     def place(self, head, screen):
         """head = 캐릭터가 화면에서 차지하는 QRect. 위에 자리가 없으면 아래에 놓는다."""
@@ -220,7 +246,7 @@ class Pet(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("클릭: 남은 일 보기 · 끌기: 자리 옮기기 · 오른쪽 클릭: 메뉴")
         self._src = [QPixmap(os.path.join(HERE, "assets", n)) for n in ("tiger.png", "tiger_blink.png")]
-        self.bubble = Bubble(self.open_todo, lambda: self.later(30))
+        self.bubble = Bubble(self.open_todo, lambda: self.later(30), self.check)
         self._t0, self._hop_at, self._blink_until, self._blink_next = time.monotonic(), -9.0, 0.0, 3.0
         self._press = None
         self._wander = None
@@ -414,6 +440,24 @@ class Pet(QWidget):
         """캐릭터를 눌렀을 때: 늘 남은 일을 말한다. 말풍선은 ✕ 를 누를 때까지 떠 있다."""
         now = datetime.now()
         self.say(brain.speech("ask", self._tasks(now), now), seconds=0)
+
+    def check(self, tid, done):
+        """말풍선에서 완료 체크·취소. 기록했으면 True."""
+        try:
+            ok = self.reader.set_done(tid, done, datetime.now())
+        except OSError:
+            log_error(*sys.exc_info())
+            ok, why = False, "저장하지 못했어요. 잠시 뒤 다시 눌러 주세요."
+        else:
+            why = "할 일 앱에서 이미 지운 일이에요."
+        if not ok:  # 누른 버튼이 처리를 마친 뒤에 말풍선을 바꾼다
+            QTimer.singleShot(0, lambda: self.say({"title": why, "lines": [], "foot": ""}, buttons=False, seconds=5))
+            return False
+        if self._open_ids is not None:  # 직접 체크한 건 칭찬 말풍선으로 목록을 덮지 않는다
+            (self._open_ids.discard if done else self._open_ids.add)(tid)
+        if done:
+            self.hop()
+        return True
 
     def later(self, minutes):
         self.sched.again_in(datetime.now(), minutes)

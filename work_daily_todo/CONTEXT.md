@@ -27,6 +27,7 @@
 
 ## 알아둘 것
 
+- `todos.json` 은 할 일 앱과 할 일 비서(`work_todo_secretary`)가 함께 쓴다. 바꾸는 함수는 `@_fresh`(잠금 → 새로 읽기 → 변경 → 저장)를 붙여야 상대가 쓴 것을 덮어쓰지 않는다. 화면은 3초마다 바뀐 것을 확인한다.
 - 창 제목 `오늘의 할 일` / `정원유니어스 프로그램 보드` 는 두 프로그램이 서로를 찾는 열쇠다. 바꾸면 보드 옆 붙이기가 끊긴다. (`tools_program_board/server.py` 도 이 제목과 `--dock` 인자를 안다.)
 - 엑셀 요약 시트는 틀 고정을 걸지 않는다. 걸었다 풀면 pane 없는 selection 이 남아 엑셀이 "복구하시겠습니까?"를 띄운다. (`tests/test_report.py` 가 지킨다.)
 - 테스트: `python -m unittest discover -s tests`
