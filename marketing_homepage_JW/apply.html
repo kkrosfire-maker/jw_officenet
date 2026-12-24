@@ -25,7 +25,7 @@
 .quick small{display:block;font-size:13px;font-weight:600;opacity:.75;margin-top:4px}
 .quick .tel{background:var(--g);color:#fff}.quick .talk{background:#fee500;color:#191600}
 .af label{display:block;font-size:14px;font-weight:700;margin:18px 0 7px}
-.af input[type=text],.af input[type=tel],.af textarea,.af select{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;font:inherit;background:#fff}
+.af input[type=text],.af input[type=tel],.af input[type=email],.af textarea,.af select{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;font:inherit;background:#fff}
 .af input:focus,.af textarea:focus,.af select:focus{outline:0;border-color:var(--g)}
 .af textarea{min-height:130px;resize:vertical}
 .af .warn{font-size:13px;color:#8a6100;background:#fff8e1;border-radius:12px;padding:12px 14px;margin-top:10px}
@@ -68,6 +68,7 @@
   <form class="af" id="af" novalidate>
     <label for="name">이름 *</label><input type="text" id="name" maxlength="30" autocomplete="name">
     <label for="phone">연락처 *</label><input type="tel" id="phone" maxlength="20" autocomplete="tel" placeholder="010-0000-0000">
+    <label for="email">이메일</label><input type="email" id="email" maxlength="100" autocomplete="email" placeholder="선택 입력">
     <label for="status">활동 상태 *</label><select id="status"><option value="">선택해 주세요</option><option>현재 활동 중</option><option>신규 시작</option></select>
     <label for="region">활동 지역</label><input type="text" id="region" maxlength="50">
     <label for="message">궁금한 점</label><textarea id="message" maxlength="1000"></textarea>
@@ -75,7 +76,7 @@
     <input class="hp" type="text" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <div class="agree">
       <b>개인정보 수집·이용 안내</b><br>
-      목적: 딜러 문의 확인과 상담 · 항목: 이름, 연락처, 활동 상태, 활동 지역, 문의 내용 · 보유 기간: 문의 처리 완료 후 3년<br>
+      목적: 딜러 문의 확인과 상담 · 항목: 이름, 연락처, 이메일(선택), 활동 상태, 활동 지역, 문의 내용 · 보유 기간: 문의 처리 완료 후 3년<br>
       동의하지 않을 수 있으며, 이 경우 신청서 대신 전화나 카카오톡으로 문의해 주세요. <a href="privacy.html" target="_blank"><u>개인정보처리방침</u></a>
       <label><input type="checkbox" id="agree"> 개인정보 수집·이용에 동의합니다 *</label>
     </div>
@@ -101,9 +102,10 @@ document.querySelectorAll('#mp a').forEach(a=>a.onclick=()=>document.body.classL
 document.querySelector('header .logo').addEventListener('click',()=>document.body.classList.remove('menu'));
 const $=id=>document.getElementById(id),msg=(t,c)=>{$('msg').textContent=t;$('msg').className=c||''};
 $('af').onsubmit=async e=>{e.preventDefault();
-  const d={};['name','phone','status','region','message','website'].forEach(k=>d[k]=$(k).value.trim());d.agree=$('agree').checked;
+  const d={};['name','phone','email','status','region','message','website'].forEach(k=>d[k]=$(k).value.trim());d.agree=$('agree').checked;
   if(!d.name)return msg('이름을 입력해 주세요.','err');
   if(d.phone.replace(/\D/g,'').length<9)return msg('연락처를 확인해 주세요.','err');
+  if(d.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))return msg('이메일 주소를 확인해 주세요.','err');
   if(!d.status)return msg('활동 상태를 선택해 주세요.','err');
   if(!d.agree)return msg('개인정보 수집·이용에 동의해 주세요.','err');
   $('send').disabled=true;msg('보내는 중…');

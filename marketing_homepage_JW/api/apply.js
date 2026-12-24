@@ -25,12 +25,13 @@ module.exports = async (req, res) => {
 
   const b = await readBody(req);
   const line = (v, n) => String(v || '').replace(/[\r\n]+/g, ' ').trim().slice(0, n);
-  const d = { name: line(b.name, 30), phone: line(b.phone, 20), region: line(b.region, 50), status: line(b.status, 20),
+  const d = { name: line(b.name, 30), phone: line(b.phone, 20), email: line(b.email, 100), region: line(b.region, 50), status: line(b.status, 20),
     message: String(b.message || '').trim().slice(0, 1000) };
 
   if (b.website) return reply(200, { ok: true }); // 자동 입력 봇이 채우는 숨은 칸
   if (!d.name) return reply(400, { error: '이름을 입력해 주세요.' });
   if (!/^[0-9+\- ]{9,20}$/.test(d.phone) || d.phone.replace(/\D/g, '').length < 9) return reply(400, { error: '연락처를 확인해 주세요.' });
+  if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return reply(400, { error: '이메일 주소를 확인해 주세요.' });
   if (!STATUS.includes(d.status)) return reply(400, { error: '활동 상태를 선택해 주세요.' });
   if (b.agree !== true) return reply(400, { error: '개인정보 수집·이용에 동의해 주세요.' });
 

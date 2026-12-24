@@ -11,6 +11,7 @@ create table if not exists public.inquiries (
   message    text not null default '' check (char_length(message) <= 1000),
   checked    boolean not null default false
 );
+alter table public.inquiries add column if not exists email text not null default '' check (char_length(email) <= 100);
 alter table public.inquiries enable row level security;
 revoke all on public.inquiries from anon, authenticated;
 grant insert on public.inquiries to anon, authenticated;
