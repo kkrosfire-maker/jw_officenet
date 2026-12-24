@@ -21,6 +21,7 @@
 - 글 종류(`kind`: issue/guide/news), 버튼 문구(`cta`), 추가 출처(`extra_sources`)는 `news/supabase_261224.sql`로 추가. 공용 코드 `news/kinds.js`를 화면과 `api/`가 같이 쓴다. 임시저장은 `published=false`.
 - 딜러 모집 글(issue·guide)은 `guide.html`(딜러 안내)과 홈 7-1 영역, 업계 뉴스만 `news.html`·`/news`. 딜러 카드는 카카오톡으로 바로 보내지 않고 상세 글 → 하단 상담 버튼(2026-12-24 사용자 결정, 개편안 3장의 "카드 클릭 → 카카오톡"보다 우선).
 - 신규 딜러 문의: `apply.html` → `api/apply.js`가 Supabase `inquiries` 표에 저장(`news/supabase_inquiries.sql`, 방문자는 넣기만). 관리자 화면에서 `연락 완료`/삭제, PC 알림은 `../tools_dealer_inquiry_alert/alert.pyw`(시작프로그램 등록, 미확인 1시간마다). 수집 항목을 바꾸면 `privacy.html`도 같이 고칠 것.
+- '정산·수수료 소식'(kind=issue): `../tools_dealer_inquiry_alert/alert.pyw` 가 하루 한 번(06시 이후 첫 실행) `draft.py` 로 초안을 만들어 임시저장하고 확인 창을 띄운다(2026-12-24). 게시는 사용자가 관리자에서 `공개하기`. 자동 게시로 바꾸지 말 것(사용자 결정).
 - `partner_draft.html`(파트너 모집 초안)은 `[입력 필요]`가 남아 있는 동안 배포 제외 상태로 둔다.
 - 관리자: `admin_start.bat` 더블클릭 → `http://127.0.0.1:8787/admin.html` (등록/수정/삭제, 썸네일은 `assets/news/`에 저장). 포트 **8765는 tools_program_board 서버가 사용 중이라 쓰면 안 됨**(8787 사용). Windows에서 `allow_reuse_address`를 켜면 포트가 겹쳐 열리니 끈 채로 둘 것.
 - 썸네일: 등록 시 올린 이미지를 그대로 사용(표시는 4:3 크롭). 파일명은 `assets/news/<id>_<시각>.jpg`(교체할 때마다 새 이름 → 캐시 방지, 이전 파일 삭제). `assets/news_thumbnail_0*.jpg`로 시작하는 기존 3개 글은 **임시 이미지**이며, 관리자 목록의 `썸네일 교체` 버튼으로 바꾼다(관리자에서 올린 이미지가 아니면 `임시 이미지` 배지가 뜸).
