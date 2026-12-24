@@ -65,8 +65,13 @@ class App(tk.Tk):
         self.image_paths: list[str] = []
         self._thumbs: list = []
         self.shown = ""
+        self.alert: alert_view.AlertPanel | None = None
+        self._narrow = 0
+        self.left = tk.Frame(self, width=760)  # 문제 약 확인 칸은 이 오른쪽에 붙는다
+        self.left.pack(side="left", fill="both", expand=True)
+        self.left.pack_propagate(False)
 
-        top = tk.Frame(self)
+        top = tk.Frame(self.left)
         top.pack(fill="x", padx=10, pady=8)
         tk.Label(top, text="공지 URL").pack(side="left")
         self.url = tk.Entry(top)
@@ -78,20 +83,20 @@ class App(tk.Tk):
         self.btn_extract.pack(side="left")
 
         # 하단 우측: 새화면 / 끝내기 (창이 작아져도 보이도록 먼저 아래에 배치)
-        bottom = tk.Frame(self)
+        bottom = tk.Frame(self.left)
         bottom.pack(side="bottom", fill="x", padx=10, pady=(0, 10))
         tk.Button(bottom, text="끝내기", width=10, command=self.on_quit).pack(side="right")
         tk.Button(bottom, text="새화면", width=10, command=self.on_reset).pack(side="right", padx=(0, 6))
         self.bind("<Escape>", lambda e: self.on_quit())
 
-        head = tk.Frame(self)
+        head = tk.Frame(self.left)
         head.pack(fill="x", padx=10, pady=(10, 6))
         tk.Label(head, text="발췌문 (불필요한 부분을 지운 뒤 '학습'을 누르면 기억합니다)", anchor="w").pack(side="left")
         tk.Button(head, text="학습수정", width=8, command=self.open_rules).pack(side="right")
         tk.Button(head, text="학습", width=8, command=self.on_learn).pack(side="right", padx=(0, 4))
-        self.body = scrolledtext.ScrolledText(self, height=12, font=("맑은 고딕", 10))
+        self.body = scrolledtext.ScrolledText(self.left, height=12, font=("맑은 고딕", 10))
         self.body.pack(fill="both", expand=True, padx=10)
-        meta_row = tk.Frame(self)
+        meta_row = tk.Frame(self.left)
         meta_row.pack(fill="x", padx=10, pady=(6, 10))
         self.count = tk.Label(meta_row, text="", anchor="e", font=("맑은 고딕", 10, "bold"))
         self.count.pack(side="right")
@@ -99,12 +104,12 @@ class App(tk.Tk):
         self.meta.pack(side="left", fill="x", expand=True)
         self.body.bind("<<Modified>>", self.on_body_change)
 
-        image_head = tk.Frame(self)
+        image_head = tk.Frame(self.left)
         image_head.pack(fill="x", padx=10, pady=(0, 4))
         tk.Label(image_head, text="이미지 (클릭하면 크게 보기)", anchor="w").pack(side="left")
         self.btn_alert = tk.Button(image_head, text="문제 약 확인", state="disabled", command=self.on_alert)
         self.btn_alert.pack(side="right")
-        strip = tk.Frame(self)
+        strip = tk.Frame(self.left)
         strip.pack(fill="x", padx=10)
         self.canvas = tk.Canvas(strip, height=112, highlightthickness=0)
         sb = tk.Scrollbar(strip, orient="horizontal", command=self.canvas.xview)
@@ -115,12 +120,12 @@ class App(tk.Tk):
         self.canvas.create_window((0, 0), window=self.thumb_row, anchor="nw")
         self.thumb_row.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
 
-        self.btn_run = tk.Button(self, text="2. 소식 발행 + 메시지 작성 (발송 직전까지)", state="disabled",
+        self.btn_run = tk.Button(self.left, text="2. 소식 발행 + 메시지 작성 (발송 직전까지)", state="disabled",
                                  command=self.on_run, height=2, bg="#fee500")
         self.btn_run.pack(fill="x", padx=10, pady=14)
 
-        tk.Label(self, text="진행 로그", anchor="w").pack(fill="x", padx=10, pady=(0, 4))
-        self.log = scrolledtext.ScrolledText(self, height=9, state="disabled", font=("Consolas", 9))
+        tk.Label(self.left, text="진행 로그", anchor="w").pack(fill="x", padx=10, pady=(0, 4))
+        self.log = scrolledtext.ScrolledText(self.left, height=9, state="disabled", font=("Consolas", 9))
         self.log.pack(fill="both", padx=10, pady=(0, 6))
         self.after(150, self.pump)
 
@@ -144,6 +149,7 @@ class App(tk.Tk):
         """입력·추출 결과·로그를 비우고 처음 상태로 돌린다."""
         if str(self.btn_extract["state"]) == "disabled":
             return messagebox.showinfo("새화면", "작업이 진행 중입니다. 끝난 뒤에 눌러 주세요.", parent=self)
+        self.close_alert()
         self.info = None
         self.image_urls, self.image_paths = [], []
         self.shown = ""
@@ -191,6 +197,9 @@ class App(tk.Tk):
                     self.btn_run.config(state="normal")
                     self.btn_alert.config(state="normal" if self.image_paths else "disabled")
                     self.btn_extract.config(state="normal")
+                    self.close_alert()  # 앞 공지의 결과는 닫고
+                    if self.image_paths:
+                        self.on_alert()  # 버튼 없이 바로 읽는다
                 elif kind == "done":
                     self.lift()
                     self.attributes("-topmost", True)
@@ -253,7 +262,37 @@ class App(tk.Tk):
 
     # --- 문제 약 확인
     def on_alert(self):
-        alert_view.AlertWindow(self, self.image_paths, self.body.get("1.0", "end").strip(), self.info["date"])
+        if self.alert is None:
+            self.widen()
+        else:
+            self.alert.destroy()
+        self.alert = alert_view.AlertPanel(self, self.image_paths, self.body.get("1.0", "end").strip(),
+                                           self.info["date"])
+        self.alert.pack(side="left", fill="both", expand=True)
+
+    def close_alert(self):
+        if self.alert is None:
+            return
+        self.alert.destroy()
+        self.alert = None
+        self.left.pack_configure(fill="both", expand=True)
+        if self.state() != "zoomed":
+            self.geometry(f"{self._narrow}x{self.winfo_height()}")
+
+    def widen(self):
+        """본 창을 오른쪽으로 넓혀 문제 약 확인 칸 자리를 만든다. 화면을 넘으면 왼쪽으로 옮긴다."""
+        self.update_idletasks()
+        self._narrow = self.winfo_width()
+        zoomed = self.state() == "zoomed"
+        left = 760 if zoomed else self._narrow
+        self.left.config(width=left)
+        self.left.pack_configure(fill="y", expand=False)
+        if zoomed:
+            return
+        screen = self.winfo_screenwidth()
+        total = min(left + alert_view.AlertPanel.width_for(self), screen - 16)
+        x = max(0, min(self.winfo_x(), screen - total - 16))
+        self.geometry(f"{total}x{self.winfo_height()}+{x}+{self.winfo_y()}")
 
     # --- 섬네일
     def show_thumbs(self):
