@@ -1,10 +1,10 @@
 name: daily-news
 
-# 매일 오전 7시(KST) = 22:00 UTC 에 CSO 뉴스 1편을 원문 이미지와 함께 바로 공개 상태로 자동 등록.
+# 월·수·금 오전 7시(KST) = 전날(일·화·목) 22:00 UTC 에 CSO 뉴스 1편을 기본 이미지로 바로 공개 상태로 자동 등록.
 # 수동 실행: GitHub > Actions > daily-news > Run workflow
 on:
   schedule:
-    - cron: "0 22 * * *"
+    - cron: "0 22 * * 0,2,4"
   workflow_dispatch:
     inputs:
       dry_run:

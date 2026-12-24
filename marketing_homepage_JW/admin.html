@@ -92,7 +92,7 @@ textarea{resize:vertical;min-height:90px}
 <div class="wrap" id="app" style="display:none">
   <form class="card" id="f">
     <h2 id="ft">새 글 등록</h2>
-    <label>글 종류</label><select id="kind"><option value="news">업계 뉴스</option><option value="issue">이슈 카드 (딜러 안내)</option><option value="guide">안내 글 (딜러 안내)</option></select>
+    <label>글 종류</label><select id="kind"><option value="news">업계 뉴스</option><option value="issue">정산·수수료 소식 (딜러 안내)</option><option value="guide">안내 글 (딜러 안내)</option></select>
     <label>제목 *</label><input type="text" id="title" maxlength="200" required>
     <label>날짜 *</label><input type="date" id="date" required>
     <label>썸네일 이미지</label>
@@ -102,7 +102,7 @@ textarea{resize:vertical;min-height:90px}
     <label>썸네일 이미지 프롬프트 (제목·요약으로 자동 생성)</label><textarea id="gprompt" readonly style="min-height:190px;background:var(--bg);font-size:13px"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn sub" id="copyp" type="button">프롬프트 복사</button></div>
     <div class="hint">ChatGPT에 붙여넣어 이미지를 만든 뒤, 위 썸네일 칸에 끌어다 놓으세요.</div>
-    <label>본문 (안내 글: 전문 / 이슈 카드: 내 상황 점검 항목)</label><textarea id="body" maxlength="20000" style="min-height:220px"></textarea>
+    <label>본문 (안내 글: 전문 / 정산·수수료 소식: 내 상황 점검 항목)</label><textarea id="body" maxlength="20000" style="min-height:220px"></textarea>
     <label>버튼 문구 (비우면 "카카오톡으로 상담하기")</label><input type="text" id="cta" maxlength="60">
     <label>출처 (매체명, 선택)</label><input type="text" id="source" placeholder="예: 약사공론">
     <label>원문 링크 (선택)</label><input type="text" id="link" placeholder="https://...">
@@ -191,7 +191,7 @@ async function load(){
   draw();drawCands()}
 function draw(){
   const list=posts.filter(p=>filter==='all'||!p.published);
-  $('items').innerHTML=list.length?list.map(p=>`<div class="it" data-id="${p.id}"><img src="${esc(p.thumb||DEF)}" alt=""><div><b class="ttl" data-e="${p.id}" title="클릭하면 수정">${esc(p.title)}</b><small>${p.kind==='issue'?'이슈 카드 · ':p.kind==='guide'?'안내 글 · ':''}${esc(p.date)}${p.source?' · '+esc(p.source):''}${p.score!=null?' · 관련도 '+p.score:''}</small>${p.published?'':'<span class="bdg rv">임시저장</span>'}${p.auto?'<span class="bdg au">자동</span>':''}${isTemp(p)?'<span class="tmp">임시 이미지</span>':''}</div><div class="acts"><button class="pub${p.published?' off':''}" data-p="${p.id}">${p.published?'비공개로':'공개하기'}</button>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer"><button type="button">원문</button></a>`:''}<button data-c="${p.id}" title="ChatGPT에 붙여넣을 이미지 생성 문구를 복사합니다">프롬프트 복사</button><button data-t="${p.id}">썸네일 교체</button>${p.link?`<button data-o="${p.id}" title="원문 기사의 대표 이미지를 썸네일로 가져옵니다">원문 이미지</button>`:''}<button class="del" data-d="${p.id}">삭제</button></div></div>`).join(''):'<p style="color:var(--mute);padding:20px 0">'+(filter==='draft'?'임시저장 글이 없습니다.':'등록된 글이 없습니다.')+'</p>'}
+  $('items').innerHTML=list.length?list.map(p=>`<div class="it" data-id="${p.id}"><img src="${esc(p.thumb||DEF)}" alt=""><div><b class="ttl" data-e="${p.id}" title="클릭하면 수정">${esc(p.title)}</b><small>${p.kind==='issue'?'정산·수수료 소식 · ':p.kind==='guide'?'안내 글 · ':''}${esc(p.date)}${p.source?' · '+esc(p.source):''}${p.score!=null?' · 관련도 '+p.score:''}</small>${p.published?'':'<span class="bdg rv">임시저장</span>'}${p.auto?'<span class="bdg au">자동</span>':''}${isTemp(p)?'<span class="tmp">임시 이미지</span>':''}</div><div class="acts"><button class="pub${p.published?' off':''}" data-p="${p.id}">${p.published?'비공개로':'공개하기'}</button>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer"><button type="button">원문</button></a>`:''}<button data-c="${p.id}" title="ChatGPT에 붙여넣을 이미지 생성 문구를 복사합니다">프롬프트 복사</button><button data-t="${p.id}">썸네일 교체</button>${p.link?`<button data-o="${p.id}" title="원문 기사의 대표 이미지를 썸네일로 가져옵니다">원문 이미지</button>`:''}<button class="del" data-d="${p.id}">삭제</button></div></div>`).join(''):'<p style="color:var(--mute);padding:20px 0">'+(filter==='draft'?'임시저장 글이 없습니다.':'등록된 글이 없습니다.')+'</p>'}
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));draw()};
 
 // ---- 폼

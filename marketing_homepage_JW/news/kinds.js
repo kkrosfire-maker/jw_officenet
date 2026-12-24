@@ -25,7 +25,7 @@
   var src = function (u) { return /^https?:/i.test(u) ? u : '/' + u.replace(/^\//, ''); };
   // 딜러 안내 카드: 누르면 상세 글로 간다(상담 버튼은 글 아래). 출처 링크는 카드 링크의 형제로 둔다
   function textCard(p) {
-    var tag = kind(p) === 'issue' ? '정산·수수료 이슈' : '안내 글';
+    var tag = kind(p) === 'issue' ? '정산·수수료 소식' : '안내 글';
     var th = image(p) ? '<a class="th" href="news_view.html?id=' + p.id + '" tabindex="-1" aria-hidden="true"><img loading="lazy" src="' + esc(image(p)) + '" alt=""></a>' : '';
     return '<article class="bc issue">' + th + '<a class="tx" href="news_view.html?id=' + p.id + '"><time>' + esc(dot(p.date)) + ' · ' + tag + '</time><h3>' + esc(p.title) +
       '</h3><p>' + esc(p.summary) + '</p><span class="go">자세히 보기 <i>›</i></span></a>' + sourceLinks(p) + '</article>';

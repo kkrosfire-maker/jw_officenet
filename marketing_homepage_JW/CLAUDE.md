@@ -38,6 +38,6 @@
 
 ## 자동 등록(2026-11-17 변경)
 
-- GitHub Actions `daily-news`(매일 07:00 KST)가 `news_auto/auto_post.py`로 CSO 기사 1건을 **자체 기본 썸네일로 바로 공개** 등록한다(2026-12-24 변경: 언론사 사진은 사용 허락 문제로 가져오지 않음). `news_auto/og_image.py`는 더 이상 자동 등록에서 쓰지 않는다. 커밋·push 해야 Actions 에 반영된다.
+- GitHub Actions `daily-news`(월·수·금 07:00 KST)가 `news_auto/auto_post.py`로 CSO 기사 1건을 **자체 기본 썸네일로 바로 공개** 등록한다(2026-12-24 변경: 언론사 사진은 사용 허락 문제로 가져오지 않음). `news_auto/og_image.py`는 더 이상 자동 등록에서 쓰지 않는다. 커밋·push 해야 Actions 에 반영된다.
 - 구글 뉴스 주소 풀이 로직은 `api/_og.js`(관리자 버튼)와 `og_image.py`(자동 등록) 두 곳에 같은 방식으로 있다. 한쪽을 고치면 다른 쪽도 확인할 것.
 - 관리자 `기사 후보` 패널(2026-11-17): `api/candidates.js`(관리자 전용)가 후보 사이트 API에서 60점 이상 기사를 가져오고, `admin.html`에서 `이 기사 올리기`를 누르면 폼에 채워 직접 등록한다. 등록 시 `src_key`(원문 링크)·점수·분류가 같이 저장돼 자동 등록과 중복되지 않는다.

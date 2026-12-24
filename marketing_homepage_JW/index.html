@@ -625,7 +625,7 @@ go(0);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day=p=>esc((p.date||'').replace(/-/g,'.'));
 const pick=(kind,per)=>NewsStore.list({page:1,per,kind}).then(r=>r.items);
-const textCard=p=>'<article class="n issue">'+(Kinds.image(p)?'<img class="bg" loading="lazy" src="'+esc(Kinds.image(p))+'" alt="">':'')+'<a class="cover" href="news_view.html?id='+p.id+'"><small>'+day(p)+' · '+(Kinds.kind(p)==='issue'?'정산·수수료 이슈':'안내 글')+'</small><h5>'+esc(p.title)+'</h5><p>'+esc(p.summary)+'</p><b>자세히 보기 ›</b></a>'+Kinds.sourceLinks(p)+'</article>';
+const textCard=p=>'<article class="n issue">'+(Kinds.image(p)?'<img class="bg" loading="lazy" src="'+esc(Kinds.image(p))+'" alt="">':'')+'<a class="cover" href="news_view.html?id='+p.id+'"><small>'+day(p)+' · '+(Kinds.kind(p)==='issue'?'정산·수수료 소식':'안내 글')+'</small><h5>'+esc(p.title)+'</h5><p>'+esc(p.summary)+'</p><b>자세히 보기 ›</b></a>'+Kinds.sourceLinks(p)+'</article>';
 pick('guide',3).then(g=>pick('issue',3).then(i=>{const ps=g.slice(0,1).concat(i.slice(0,2),g.slice(1),i.slice(2)).slice(0,3);
 if(ps.length){document.getElementById('dc').innerHTML=ps.map(textCard).join('');document.getElementById('dealer').hidden=false}})).catch(()=>{});
 const nc=document.getElementById('nc');
