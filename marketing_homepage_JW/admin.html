@@ -63,6 +63,18 @@ textarea{resize:vertical;min-height:90px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,30px);background:#111;color:#fff;padding:13px 24px;border-radius:99px;font-weight:700;opacity:0;transition:.35s;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}.toast.err{background:#b3261e}
 @media(max-width:900px){.wrap{grid-template-columns:1fr}.top{padding:20px}.list .it{grid-template-columns:72px 1fr}.list .it img{width:72px;height:54px}.list .acts{grid-column:1/-1;justify-content:flex-start}}
+/* 휴대폰: 문의 목록을 맨 위에, 여백은 줄이고 버튼은 누르기 쉽게 */
+@media(max-width:900px){
+  .wrap{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin:14px auto;padding:0 12px}
+  .wrap>div{display:contents}
+  #inqcard{order:-1}
+  .wrap .card{margin:0!important;padding:20px 16px;min-width:0}
+  .top{padding:16px}.top h1{font-size:19px}.top a{white-space:nowrap;display:inline-block;padding:7px 14px;font-size:13px}
+  .top .who{display:block;margin:0 0 8px}
+  .row .btn.sub{flex:1;padding:12px}
+  .acts button{padding:10px 16px}
+  #inqs b a{display:inline-block;padding:3px 0;font-size:17px;overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
@@ -102,7 +114,7 @@ textarea{resize:vertical;min-height:90px}
   </form>
 
   <div>
-  <div class="card list" style="margin-bottom:28px"><h2>신규 딜러 문의 <span id="icnt"></span></h2>
+  <div class="card list" id="inqcard" style="margin-bottom:28px"><h2>신규 딜러 문의 <span id="icnt"></span></h2>
     <div id="inqs"></div></div>
   <div class="card" id="cand"><h2>기사 후보 <small style="font-weight:600;color:var(--mute);font-size:13px">관련도 60점 이상 · 점수순</small></h2>
     <div class="row" style="margin:-6px 0 8px"><button class="btn sub" id="candBtn" type="button" style="flex:none;padding:8px 20px;font-size:13px">후보 새로고침</button></div>
@@ -165,7 +177,7 @@ let inqs=[];
 async function loadInquiries(){
   try{inqs=await NewsAuth.rest('GET','inquiries?select=*&order=checked.asc,id.desc&limit=100')||[]}catch(err){$('inqs').innerHTML='<p class="hint">'+esc(err.message)+'</p>';return}
   const n=inqs.filter(q=>!q.checked).length;$('icnt').innerHTML=n?'<span class="bdg rv">확인 전 '+n+'</span>':'';
-  $('inqs').innerHTML=inqs.length?inqs.map(q=>`<div style="padding:14px 0;border-top:1px solid var(--line);opacity:${q.checked?.55:1}"><b>${esc(q.name)} · <a href="tel:${esc(q.phone)}">${esc(q.phone)}</a>${q.email?' · <a href="mailto:'+esc(q.email)+'">'+esc(q.email)+'</a>':''}</b><small style="color:var(--mute)">${esc(new Date(q.created_at).toLocaleString('ko-KR'))} · ${esc(q.status)}${q.region?' · '+esc(q.region):''}</small>${q.message?'<p style="white-space:pre-wrap;font-size:14px;margin:6px 0">'+esc(q.message)+'</p>':''}<div class="acts" style="justify-content:flex-start;margin-top:8px"><button data-ok="${q.id}">${q.checked?'확인 전으로':'연락 완료'}</button><button class="del" data-rm="${q.id}">삭제</button></div></div>`).join(''):'<p class="hint">아직 문의가 없습니다.</p>'}
+  $('inqs').innerHTML=inqs.length?inqs.map(q=>`<div style="padding:14px 0;border-top:1px solid var(--line);opacity:${q.checked?.55:1}"><b>${esc(q.name)}<br><a href="tel:${esc(q.phone)}">${esc(q.phone)}</a>${q.email?'<br><a href="mailto:'+esc(q.email)+'">'+esc(q.email)+'</a>':''}</b><small style="color:var(--mute)">${esc(new Date(q.created_at).toLocaleString('ko-KR'))} · ${esc(q.status)}${q.region?' · '+esc(q.region):''}</small>${q.message?'<p style="white-space:pre-wrap;font-size:14px;margin:6px 0">'+esc(q.message)+'</p>':''}<div class="acts" style="justify-content:flex-start;margin-top:8px"><button data-ok="${q.id}">${q.checked?'확인 전으로':'연락 완료'}</button><button class="del" data-rm="${q.id}">삭제</button></div></div>`).join(''):'<p class="hint">아직 문의가 없습니다.</p>'}
 $('inqs').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const q=inqs.find(x=>x.id==(b.dataset.ok||b.dataset.rm));if(!q)return;
   if(b.dataset.rm&&!confirm(q.name+' 님의 문의를 삭제할까요? 되돌릴 수 없습니다.'))return;
   try{if(b.dataset.ok)await NewsAuth.rest('PATCH','inquiries?id=eq.'+q.id,{checked:!q.checked});else await NewsAuth.rest('DELETE','inquiries?id=eq.'+q.id);await loadInquiries()}catch(err){toast(err.message,1)}};
