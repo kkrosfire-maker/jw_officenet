@@ -33,6 +33,8 @@ MASTER_PATH_SETTING = "master_xlsx_path"
 AUTO_MATCH_THRESHOLD = 0.92  # 1등 후보 점수가 이 이상이면 match_type을 "자동확인"으로 기록(후보 개수는 보지 않음)
 CANDIDATE_THRESHOLD = 0.45   # 이 이상만 후보 리스트에 노출
 MAX_CANDIDATES = 5
+# 검색 결과 정렬: 유사도가 이 폭(%) 구간 안이면 같은 수준으로 보고 최근 출고일 순
+SIMILARITY_BAND = 5
 
 # 마스터 DB 가격 기준일자가 이만큼(일) 지나면 "가격 확인 필요" 경고
 STALE_PRICE_DAYS = 60

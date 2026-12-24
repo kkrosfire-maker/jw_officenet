@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from app import db
-from app.config import AUTO_MATCH_THRESHOLD, CANDIDATE_THRESHOLD, MAX_CANDIDATES
+from app.config import AUTO_MATCH_THRESHOLD, CANDIDATE_THRESHOLD, MAX_CANDIDATES, SIMILARITY_BAND
 
 _STRIP_RE = re.compile(r"[\s\-_/()\.]")
 
@@ -36,8 +36,30 @@ def _score(query_norm: str, alias_norm: str) -> float:
     return ratio
 
 
+def _sort_key(c: Candidate):
+    """유사도 구간이 높은 순 → 최근 출고일(기준일자) 순 → 유사도 순. reverse=True 로 쓴다."""
+    return round(c.score * 100) // SIMILARITY_BAND, c.item.get("base_date") or "", c.score
+
+
+def rank_search_results(keyword: str, items: list[dict], alias_map: dict[int, list[str]]) -> list[Candidate]:
+    """검색으로 걸린 품목들을 유사도·최근 출고일 순으로 정렬한다(결과를 빼지 않는다)."""
+    query_norm = normalize(keyword)
+    results = []
+    for item in items:
+        texts = [item["order_name"], item.get("product_name"), item.get("manufacturer"),
+                 *alias_map.get(item["id"], [])]
+        score, text = max(((_score(query_norm, normalize(t)), t or "") for t in texts), key=lambda p: p[0])
+        results.append(Candidate(item=item, matched_alias=text, score=score))
+    return sorted(results, key=_sort_key, reverse=True)
+
+
+def search(keyword: str) -> list[Candidate]:
+    alias_map = {item["id"]: aliases for item, aliases in db.all_items_with_aliases()}
+    return rank_search_results(keyword, db.search_items(keyword), alias_map)
+
+
 def find_candidates(query_text: str, items_with_aliases=None) -> list[Candidate]:
-    """query_text와 가장 유사한 품목 후보를 점수 내림차순으로 반환."""
+    """query_text와 가장 유사한 품목 후보를 유사도·최근 출고일 순으로 반환."""
     if items_with_aliases is None:
         items_with_aliases = db.all_items_with_aliases()
 
@@ -56,7 +78,7 @@ def find_candidates(query_text: str, items_with_aliases=None) -> list[Candidate]
         if best_score >= CANDIDATE_THRESHOLD:
             best_per_item[item["id"]] = Candidate(item=item, matched_alias=best_alias, score=best_score)
 
-    ranked = sorted(best_per_item.values(), key=lambda c: c.score, reverse=True)
+    ranked = sorted(best_per_item.values(), key=_sort_key, reverse=True)
     return ranked[:MAX_CANDIDATES]
 
 

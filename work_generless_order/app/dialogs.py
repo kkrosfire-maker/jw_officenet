@@ -98,17 +98,7 @@ class CandidatePickerDialog(tk.Toplevel):
         keyword = self.search_var.get().strip()
         if not keyword:
             return
-        for iid in self.tree.get_children():
-            self.tree.delete(iid)
-        self._rows.clear()
-        for item in db.search_items(keyword):
-            iid = str(item["id"])
-            self.tree.insert("", "end", iid=iid, values=(
-                "-", "-", item["category"], item["product_name"] or item["order_name"], item["manufacturer"],
-                item["spec"], f'{item["buy_price"]:,.0f}', f'{item["sell_price"]:,.0f}',
-                _format_margin(item), item["base_date"] or "",
-            ))
-            self._rows[iid] = item
+        self._render_candidates(matching.search(keyword))
 
     def _confirm(self):
         sel = self.tree.selection()

@@ -668,7 +668,13 @@ class MasterTab(ttk.Frame):
 
     def _search(self):
         keyword = self.search_var.get().strip()
-        self._load(db.search_items(keyword) if keyword else db.all_items())
+        if not keyword:
+            self._load(db.all_items())
+            return
+        # 검색 직후에는 열 정렬을 풀고 유사도·최근 출고일 순으로 보여 준다.
+        self._sort_col, self._sort_reverse = None, False
+        theme.update_sort_headings(self.tree, self.COLUMNS, self.HEADINGS, None, False)
+        self._load([c.item for c in matching.search(keyword)])
 
     def _clear_search(self):
         self.search_var.set("")
