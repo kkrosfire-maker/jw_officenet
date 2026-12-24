@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import db
 import reports
 
-VERSION = "1.5"
+VERSION = "1.6"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 LOCAL = ("127.0.0.1", "::1")

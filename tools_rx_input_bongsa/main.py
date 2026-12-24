@@ -8,6 +8,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import messagebox
 
+import segno
 from werkzeug.serving import make_server
 
 TEST = "--test" in sys.argv
@@ -16,6 +17,7 @@ if TEST and not getattr(sys, "frozen", False):  # 소스로 시험할 때도 exe
 
 import app as web
 import db
+import firewall
 
 PORT = 5070
 
@@ -61,6 +63,23 @@ def main():
     tk.Label(root, text="다른 기기(같은 와이파이)에서 접속할 주소", font=("맑은 고딕", 11)).pack(padx=30, pady=(18, 4))
     entry = tk.Entry(root, font=("Consolas", 18, "bold"), justify="center", width=28)
     entry.pack(padx=30)
+    qr = tk.Canvas(root, width=0, height=0, bg="white", highlightthickness=0)
+    qr.pack(pady=(10, 2))
+    qr_hint = tk.Label(root, text="휴대폰 카메라로 QR 코드를 비추면 접속됩니다.", font=("맑은 고딕", 9))
+    qr_hint.pack()
+
+    def draw_qr(url):
+        qr.delete("all")
+        if not url:
+            qr.configure(width=0, height=0)
+            return
+        rows = list(segno.make(url, micro=False).matrix_iter(border=4))
+        cell = max(3, round(root.winfo_fpixels("1i") / 20))  # 화면 배율에 맞춘 점 크기
+        qr.configure(width=len(rows) * cell, height=len(rows) * cell)
+        for y, row in enumerate(rows):
+            for x, dark in enumerate(row):
+                if dark:
+                    qr.create_rectangle(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell, fill="black", width=0)
 
     def refresh_address():
         ip = web.lan_ip()
@@ -70,11 +89,33 @@ def main():
             entry.delete(0, "end")
             entry.insert(0, text)
             entry.configure(state="readonly")
+            draw_qr(text if ip else "")
         root.after(5000, refresh_address)
 
     refresh_address()
     tk.Button(root, text="이 노트북에서 열기", font=("맑은 고딕", 12, "bold"), bg="#1f5fbf", fg="white",
               command=lambda: webbrowser.open(local)).pack(pady=12, ipadx=20, ipady=4)
+    status = tk.Label(root, font=("맑은 고딕", 10, "bold"))
+    status.pack()
+
+    def request_allow():
+        if not firewall.allow(PORT):
+            messagebox.showwarning("진료기록", "방화벽 설정이 취소되었습니다.\n확인 창에서 '예'를 눌러야 합니다.")
+
+    allow_button = tk.Button(root, text="다른 기기 접속 허용 (방화벽 설정)", font=("맑은 고딕", 10), command=request_allow)
+    allow_button.pack(pady=(4, 12), ipadx=8)
+
+    def refresh_firewall():
+        try:
+            ok = firewall.allowed()
+        except OSError:
+            ok = False
+        status.configure(text="방화벽: 다른 기기 접속 허용됨" if ok else "방화벽: 허용 설정이 필요합니다",
+                         fg="#1a7f37" if ok else "#c0392b")
+        allow_button.configure(state="disabled" if ok else "normal")
+        root.after(2000, refresh_firewall)
+
+    refresh_firewall()
     tk.Label(root, text="이 창을 닫으면 다른 기기에서 접속할 수 없습니다.\n환자 정보가 있으니 공용 와이파이에서는 사용하지 마세요.",
              font=("맑은 고딕", 9), fg="#a33").pack(padx=30, pady=(0, 14))
 

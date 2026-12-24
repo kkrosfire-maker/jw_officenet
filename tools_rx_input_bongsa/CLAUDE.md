@@ -1,8 +1,8 @@
-# 인천의료사회봉사회 진료기록 프로그램 (v1.5)
+# 인천의료사회봉사회 진료기록 프로그램 (v1.6)
 
 노트북 1대가 서버(Flask + SQLite, 포트 5070), 같은 와이파이의 기기들이 브라우저로 접속.
 
-- `main.py` 실행 창, `app.py` 라우트, `db.py` 저장, `reports.py` 통계·엑셀·진료기록부 출력, `static/` 화면
+- `main.py` 실행 창, `app.py` 라우트, `db.py` 저장, `reports.py` 통계·엑셀·진료기록부 출력, `static/` 화면, `firewall.py` 서버 창의 방화벽 허용 버튼
 - 인쇄: 원본 docx 양식에 값을 채우고 서버 PC 의 Word 로 PDF 변환(Word 없으면 docx 다운로드).
   `reports.build_docx` 는 양식의 문단·칸 순서에 의존하므로 양식을 바꾸면 함께 고치고 PDF 를 눈으로 확인.
 - 빌드: `python build.py` → `dist/진료기록.exe`
