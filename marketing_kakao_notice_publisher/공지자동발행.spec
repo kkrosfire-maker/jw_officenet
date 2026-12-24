@@ -7,7 +7,7 @@ playwright_pkg = Path(playwright.__file__).parent
 
 a = Analysis(
     ['gui.py'],
-    pathex=[],
+    pathex=['../work_rx_rawdata_converter', '../work_photo_rename'],
     binaries=[],
     datas=[
         (str(playwright_pkg / 'driver'), 'playwright/driver'),
@@ -19,6 +19,7 @@ a = Analysis(
         'playwright._impl._driver',
         'playwright._impl._sync_playwright',
         'PIL._tkinter_finder',
+        'openpyxl',
     ],
     hookspath=[],
     hooksconfig={},

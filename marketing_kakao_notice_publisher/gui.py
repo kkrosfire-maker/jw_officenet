@@ -17,6 +17,7 @@ if getattr(sys, "frozen", False):
 
 from PIL import Image, ImageTk
 
+import alert_view
 import extract
 import kakao_biz
 import learn
@@ -98,7 +99,11 @@ class App(tk.Tk):
         self.meta.pack(side="left", fill="x", expand=True)
         self.body.bind("<<Modified>>", self.on_body_change)
 
-        tk.Label(self, text="이미지 (클릭하면 크게 보기)", anchor="w").pack(fill="x", padx=10, pady=(0, 4))
+        image_head = tk.Frame(self)
+        image_head.pack(fill="x", padx=10, pady=(0, 4))
+        tk.Label(image_head, text="이미지 (클릭하면 크게 보기)", anchor="w").pack(side="left")
+        self.btn_alert = tk.Button(image_head, text="문제 약 확인", state="disabled", command=self.on_alert)
+        self.btn_alert.pack(side="right")
         strip = tk.Frame(self)
         strip.pack(fill="x", padx=10)
         self.canvas = tk.Canvas(strip, height=112, highlightthickness=0)
@@ -155,6 +160,7 @@ class App(tk.Tk):
         self.log.config(state="disabled")
         self.btn_extract.config(state="normal")
         self.btn_run.config(state="disabled")
+        self.btn_alert.config(state="disabled")
         self.url.focus_set()
 
     def on_quit(self):
@@ -183,6 +189,7 @@ class App(tk.Tk):
                     self.body.insert("1.0", self.shown)
                     self.meta.config(text=f"날짜 {self.info['date']}  |  제목 {self.info['title']}  |  이미지 {len(self.image_urls)}장")
                     self.btn_run.config(state="normal")
+                    self.btn_alert.config(state="normal" if self.image_paths else "disabled")
                     self.btn_extract.config(state="normal")
                 elif kind == "done":
                     self.lift()
@@ -243,6 +250,10 @@ class App(tk.Tk):
 
         tk.Button(win, text="선택 삭제", command=delete).pack(pady=(0, 8))
         refresh()
+
+    # --- 문제 약 확인
+    def on_alert(self):
+        alert_view.AlertWindow(self, self.image_paths, self.body.get("1.0", "end").strip(), self.info["date"])
 
     # --- 섬네일
     def show_thumbs(self):
@@ -333,6 +344,7 @@ class App(tk.Tk):
             return messagebox.showwarning("URL", "공지 URL을 입력해 주세요.")
         self.btn_extract.config(state="disabled")
         self.btn_run.config(state="disabled")
+        self.btn_alert.config(state="disabled")
         threading.Thread(target=self._extract, args=(url,), daemon=True).start()
 
     def _extract(self, url):
@@ -488,6 +500,8 @@ def selftest() -> None:
         post = extract.fetch_post("https://pf.kakao.com/_tMlMX/114907486")
         info = extract.extract_text(post)
         res = f"OK {info['date']} / 이미지 {len(extract.extract_images(post))}장 / 데이터폴더 {HERE}\n{info['body']}"
+        linked, months = alert_view.alerts.load_lines()
+        res += f"\n문제 약 확인: 처방 {len(linked)}줄 {months} / claude {alert_view.alerts._claude()}"
     except Exception as e:  # noqa: BLE001
         res = f"FAIL {type(e).__name__}: {e}"
     with open(out, "w", encoding="utf-8") as f:
