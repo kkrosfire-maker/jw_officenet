@@ -61,7 +61,7 @@ button.btn.small, a.btn.small { padding: 4px 12px; font-size: 14px; }
 .lastvisit { margin: 10px 0; }
 table.list { table-layout: fixed; }
 table.list.patients { min-width: 640px; }
-table.list.visits { min-width: 1000px; }
+table.list.visits { min-width: 1100px; }
 table.list th, table.list td { padding: 7px 5px; }
 table.list td { vertical-align: baseline; } /* 진료를 펼쳐도 성명 등은 첫 줄에 */
 table.list td.wrap, table.list td.name { white-space: normal; overflow-wrap: anywhere; word-break: keep-all; }

@@ -116,7 +116,9 @@ const nameCell = name => `<td class="name${nameLength(name) > 6.3 ? " long-name"
 async function listsPage(mode) {
   const isVisits = mode === "visits";
   listHash = isVisits ? "#/visits" : "#/";
-  let data = await api("/api/lists");
+  /* 진료목록은 검사 열을 채울 검사결과도 함께 받는다 */
+  const load = () => Promise.all([api("/api/lists"), isVisits ? api("/api/exams") : []]).then(([d, exams]) => ({ ...d, exams }));
+  let data = await load();
   let byId = Object.fromEntries(data.patients.map(p => [p.id, p]));
   const uniq = list => [...new Set(list)];
   const options = (key, all, list, text = x => x) => {
@@ -124,7 +126,7 @@ async function listsPage(mode) {
     return `<select id="s-${key}" aria-label="${all}"><option value="">${all}</option>${list.map(x => `<option value="${esc(x)}" ${x === filter[key] ? "selected" : ""}>${esc(text(x))}</option>`).join("")}</select>`;
   };
   view.innerHTML = `<div class="card">
-      <div class="searchbar"><input id="q" value="${esc(filter.q)}" placeholder="성명, No., ${isVisits ? "진료일, 진료과, 주호소, 진단, 처방" : "연락처, 생년월일"} 검색" aria-label="검색"></div>
+      <div class="searchbar"><input id="q" value="${esc(filter.q)}" placeholder="성명, No., ${isVisits ? "진료일, 진료과, 주호소, 진단, 처방, 검사" : "연락처, 생년월일"} 검색" aria-label="검색"></div>
       <div class="filters">${options("year", "전체 연도", uniq(data.outings.map(o => o.date.slice(0, 4))), y => y + "년")}
         ${options("month", "전체 월", uniq(data.outings.map(o => o.date.slice(5, 7))).sort(), m => +m + "월")}
         ${options("region", "전체 지역", uniq(data.outings.map(o => o.region)).sort())}
@@ -162,23 +164,26 @@ async function listsPage(mode) {
   });
   /* 등록만 하고 아직 진료 전인 환자를 맨 위에, 그 아래 최근 진료일부터 */
   const waitingRows = (people, visits, o) => people.filter(p => patientHit(p) && !visits.some(v => v.patient_id === p.id)).map(p =>
-    `${who(p, o?.id)}<td class="muted">진료 전</td><td>${esc(p.chart_no)}</td>${nameCell(p.name)}${kind(patientAgain(p, o, []))}<td>${esc(p.sex)}</td><td>${esc(age(p))}</td><td colspan="6"></td></tr>`);
+    `${who(p, o?.id)}<td class="muted">진료 전</td><td>${esc(p.chart_no)}</td>${nameCell(p.name)}${kind(patientAgain(p, o, []))}<td>${esc(p.sex)}</td><td>${esc(age(p))}</td><td colspan="5"></td><td class="long wrap">${esc(o ? testsOf(p.id, o.date) : "")}</td><td></td></tr>`);
+  /* 그 날 받은 검사 종류 (X-ray, 초음파 …) */
+  const testsOf = (pid, date) => EXAM_KINDS.filter(k => data.exams.some(x => x.patient_id === pid && x.exam_date === date && x.kind === k)).join(", ");
+  const testCell = text => `<td class="long wrap">${esc(text)}</td>`;
   const visitRows = (people, visits, o) => {
     const byPatient = new Map();
-    visits.filter(v => patientHit(byId[v.patient_id]) || hit(v.visit_date, v.dept, v.cc, v.imp, v.treatment, v.place, rxNames(v)))
+    visits.filter(v => patientHit(byId[v.patient_id]) || hit(v.visit_date, v.dept, v.cc, v.imp, v.treatment, v.place, rxNames(v), testsOf(v.patient_id, v.visit_date)))
       .forEach(v => byPatient.set(v.patient_id, [...(byPatient.get(v.patient_id) || []), v]));
     const cells = v => `<td>${esc(v.dept)}</td><td class="long">${esc(v.cc)}</td><td class="long">${esc(v.imp)}</td><td class="long">${esc(v.treatment)}</td><td class="long">${esc(rxNames(v))}</td>`;
     const rows = [...byPatient].map(([pid, mine]) => {
       const p = byId[pid], [v, ...rest] = mine;
-      return `${who(p, o?.id)}<td>${esc(v.visit_date)}</td><td>${esc(p.chart_no)}</td>${nameCell(p.name)}${kind(visitAgain(p, v))}<td>${esc(p.sex)}</td><td>${esc(age(p))}</td>${cells(v)}<td class="end">${more(p, o, mine.length)}</td></tr>`
-        + (opened.has(keyOf(p, o)) ? rest.map(x => `${who(p, o?.id).replace('class="link"', 'class="link sub"')}<td>${x.visit_date === v.visit_date ? "" : esc(x.visit_date)}</td><td colspan="5"></td>${cells(x)}<td></td></tr>`).join("") : "");
+      return `${who(p, o?.id)}<td>${esc(v.visit_date)}</td><td>${esc(p.chart_no)}</td>${nameCell(p.name)}${kind(visitAgain(p, v))}<td>${esc(p.sex)}</td><td>${esc(age(p))}</td>${cells(v)}${testCell(testsOf(pid, v.visit_date))}<td class="end">${more(p, o, mine.length)}</td></tr>`
+        + (opened.has(keyOf(p, o)) ? rest.map((x, i) => `${who(p, o?.id).replace('class="link"', 'class="link sub"')}<td>${x.visit_date === v.visit_date ? "" : esc(x.visit_date)}</td><td colspan="5"></td>${cells(x)}${testCell(x.visit_date === mine[i].visit_date ? "" : testsOf(pid, x.visit_date))}<td></td></tr>`).join("") : "");
     });
     return waitingRows(people, visits, o).concat(rows);
   };
-  const heads = isVisits ? ["진료일", "No.", "성명", "초/재진", "성별", "나이", "진료과", "주호소", "진단", "처치", "처방", ""] : ["No.", "성명", "초/재진", "성별", "나이", "국적", "진료 내용"];
+  const heads = isVisits ? ["진료일", "No.", "성명", "초/재진", "성별", "나이", "진료과", "주호소", "진단", "처치", "처방", "검사", ""] : ["No.", "성명", "초/재진", "성별", "나이", "국적", "진료 내용"];
 
   /* 열 너비를 고정해 모든 목록의 칸 위치를 맞춘다. 0 은 남는 폭 */
-  const widths = isVisits ? [98, 44, 110, 58, 36, 36, 92, 0, 0, 0, 0, 76] : [44, 110, 58, 36, 36, 80, 0];
+  const widths = isVisits ? [98, 44, 110, 58, 36, 36, 92, 0, 0, 0, 0, 112, 76] : [44, 110, 58, 36, 36, 80, 0];
 
   const group = (o, people, visits) => {
     const rows = (isVisits ? visitRows : patientRows)(people, visits, o);
@@ -236,9 +241,10 @@ async function listsPage(mode) {
     let before = JSON.stringify(data);
     const timer = setInterval(async () => {
       if (!groups.isConnected) return clearInterval(timer);
-      const res = await fetch("/api/lists").catch(() => null);
-      if (!res?.ok) return;
-      const fresh = await res.json(), text = JSON.stringify(fresh);
+      const res = await Promise.all(["/api/lists", "/api/exams"].map(u => fetch(u))).catch(() => null);
+      if (!res?.every(r => r.ok)) return;
+      const [lists, exams] = await Promise.all(res.map(r => r.json()));
+      const fresh = { ...lists, exams }, text = JSON.stringify(fresh);
       if (text === before || !groups.isConnected) return;
       before = text;
       if (JSON.stringify(fresh.outings) !== JSON.stringify(data.outings)) return listsPage(mode);  // 새 지역이 생기면 고르는 칸까지 다시
@@ -416,7 +422,7 @@ function visitsHtml(visits, readOnly, exams) {
     const place = [...new Set(list.map(v => v.place).filter(Boolean))].join(", ");
     const tests = (exams || []).filter(x => x.exam_date === date).length;
     return `<tbody><tr class="day"><td colspan="${readOnly ? 6 : 7}"><div class="fold"><div><b>${esc(date)}</b> <span class="muted">${esc(place)}</span> <span class="vital">${esc(vital)}</span></div>
-      ${readOnly ? "" : `<button type="button" class="btn small exam ${tests ? "has" : ""}" data-exams="${date}">검사결과${tests ? " " + tests : ""}</button>`}</div></td></tr>
+      ${readOnly ? "" : `<button type="button" class="btn small exam ${tests ? "has" : ""}" data-exams="${date}">검사내용${tests ? " " + tests : ""}</button>`}</div></td></tr>
       ${list.map(v => `<tr><td><b>${esc(v.dept || "-")}</b>${v.writer ? `<div class="muted">${esc(v.writer)}</div>` : ""}</td>${[v.cc, v.pi, v.imp, v.treatment].map(x => `<td>${esc(x)}</td>`).join("")}<td>${v.rx.map(r => `<div>${esc(rxText([r]))}</div>`).join("")}</td>${readOnly ? "" : `<td><button type="button" class="btn small" data-edit="${v.id}">수정</button></td>`}</tr>`).join("")}</tbody>`;
   }).join("");
   return `<div class="scroll"><table class="history"><colgroup><col style="width:100px"><col><col><col style="width:14%"><col><col style="width:22%">${readOnly ? "" : `<col style="width:74px">`}</colgroup>
