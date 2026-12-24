@@ -3,16 +3,20 @@
 - 5분마다 확인해서 새 문의가 있으면 바로 알린다.
 - 확인하지 않은 문의(관리자 화면에서 '연락 완료'를 누르지 않은 것)가 남아 있으면 1시간마다 다시 알린다.
 - 건수만 받아 온다(이름·연락처는 관리자 화면에서만 본다).
+- 하루 한 번(아침 6시 이후 처음 켜졌을 때) '정산·수수료 소식' 초안을 만들고(draft.py), 확인할 초안을 안내한다.
 실행: pythonw alert.pyw   |   알림창 모양 확인: pythonw alert.pyw --test
 """
 import json
 import os
 import socket
 import sys
+import threading
 import time
 import tkinter as tk
 import urllib.request
 import webbrowser
+
+import draft
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 URL = "https://mfbclctzkjdsrrsivlmg.supabase.co/rest/v1/rpc/inquiry_pending"
@@ -21,6 +25,40 @@ ADMIN = "https://jungwonunius.co.kr/admin.html"
 CHECK_SEC = 5 * 60
 REMIND_SEC = 60 * 60
 TITLE = "신규 딜러 문의 알림"
+DRAFT_HOUR = 6   # 이 시각 이후 처음 확인할 때 그날 초안을 만든다
+DRAFT_TRIES = 3  # 인터넷 지연 등으로 실패하면 5분 뒤 다시 시도하는 횟수
+
+
+def log(msg):
+    with open(os.path.join(HERE, "draft.log"), "a", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M ") + msg + "\n")
+
+
+def draft_job(today):
+    """초안을 만들고 확인할 목록을 돌려준다. 다시 시도해야 하면 None."""
+    state = draft.load_state()
+    if state.get("tried_day") != today:
+        state.update(tried_day=today, tries=0)
+    state["tries"] += 1
+    draft.save_state(state)
+    failed = False
+    try:
+        if state.get("made") != today:
+            title = draft.make_draft()
+            log("초안: " + (title or "새 소식 없음"))
+            state = draft.load_state()
+            state["made"] = today
+            draft.save_state(state)
+    except Exception as e:
+        log(f"초안 실패: {e}")
+        failed = True
+    if failed and state["tries"] < DRAFT_TRIES:
+        return None
+    try:
+        return {"titles": draft.pending_drafts(), "failed": failed}
+    except Exception as e:
+        log(f"초안 목록 조회 실패: {e}")
+        return None if state["tries"] < DRAFT_TRIES else {"titles": [], "failed": True}
 
 
 def fetch():
@@ -50,6 +88,9 @@ class Alert:
         self.win = None
         self.seen_last = 0
         self.alerted_at = 0.0
+        self.dwin = None
+        self.worker = None
+        self.result = None
 
     def show(self, count, on_close=None):
         if self.win and self.win.winfo_exists():
@@ -80,7 +121,56 @@ class Alert:
         w.geometry(f"{width}x{height}+{w.winfo_screenwidth() - width - 24}+{w.winfo_screenheight() - height - 90}")
         w.bell()
 
+    def draft_tick(self):
+        today = time.strftime("%Y-%m-%d")
+        if (self.worker and self.worker.is_alive()) or time.localtime().tm_hour < DRAFT_HOUR or draft.load_state().get("shown") == today:
+            return
+        self.result = None
+        self.worker = threading.Thread(target=lambda: setattr(self, "result", draft_job(today)), daemon=True)
+        self.worker.start()
+        self.root.after(3000, self.draft_wait, today)
+
+    def draft_wait(self, today):
+        if self.worker.is_alive():
+            self.root.after(3000, self.draft_wait, today)
+        elif self.result is not None:
+            self.show_draft(self.result["titles"], self.result["failed"])
+            state = draft.load_state()
+            state["shown"] = today
+            draft.save_state(state)
+
+    def show_draft(self, titles, failed):
+        if self.dwin and self.dwin.winfo_exists():
+            self.dwin.destroy()
+        w = self.dwin = tk.Toplevel(self.root)
+        w.title("정산·수수료 소식 초안 확인")
+        w.configure(bg="white")
+        w.attributes("-topmost", True)
+        w.resizable(False, False)
+        font = "맑은 고딕"
+        head = f"확인할 초안 {len(titles)}건" if titles else "오늘은 확인할 초안이 없습니다"
+        tk.Label(w, text=head, bg="white", fg="#003C24", font=(font, 15, "bold")).pack(pady=(20, 8), padx=20)
+        for t in titles[:5]:
+            tk.Label(w, text="· " + t, bg="white", fg="#222", font=(font, 10), wraplength=370, justify="left", anchor="w").pack(fill="x", padx=24, pady=2)
+        if failed:
+            tk.Label(w, text="오늘 초안 만들기에 실패했습니다. draft.log 파일에 이유가 남아 있습니다.", bg="white", fg="#b42318",
+                     font=(font, 9), wraplength=370).pack(padx=20, pady=(6, 0))
+        if titles:
+            tk.Label(w, text="원문과 대조한 뒤 관리자 화면의 '임시저장'에서 '공개하기'를 누르세요.", bg="white", fg="#666",
+                     font=(font, 9), wraplength=370).pack(padx=20, pady=(10, 0))
+        row = tk.Frame(w, bg="white")
+        row.pack(pady=(14, 20))
+        if titles:
+            tk.Button(row, text="초안 확인하러 가기", bg="#003C24", fg="white", relief="flat", font=(font, 10, "bold"), padx=14, pady=6,
+                      command=lambda: (webbrowser.open(ADMIN), w.destroy())).pack(side="left", padx=6)
+        tk.Button(row, text="닫기", relief="flat", font=(font, 10), padx=14, pady=6, command=w.destroy).pack(side="left", padx=6)
+        w.update_idletasks()
+        width, height = 420, w.winfo_reqheight()
+        w.geometry(f"{width}x{height}+{(w.winfo_screenwidth() - width) // 2}+{(w.winfo_screenheight() - height) // 2}")
+        w.bell()
+
     def tick(self):
+        self.draft_tick()
         data = fetch()
         now = time.time()
         if data and not data.get("count"):
