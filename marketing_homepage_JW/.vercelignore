@@ -19,6 +19,11 @@ admin_local.html
 news/seed_existing_posts.sql
 news/supabase_schema.sql
 news/supabase_rejected.sql
+news/supabase_261224.sql
+news/supabase_261224b.sql
+partner_draft.html
+node_modules
 news_auto
 index_(261110g)*
 index_(261110h)*
+news/supabase_inquiries.sql

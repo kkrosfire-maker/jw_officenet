@@ -1,2 +1,2 @@
 @echo off
-for %%f in ("%~dp0index_(261116a)_*.html") do start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" "%%f"
+start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" "%~dp0index.html"

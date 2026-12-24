@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>딜러 안내 | 정원유니어스</title>
+<meta name="description" content="CSO 딜러가 확인할 정산·수수료 이슈와 정원유니어스의 정산 방식, 시작 절차를 안내합니다.">
+<link rel="canonical" href="https://jungwonunius.co.kr/guide.html">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="정원유니어스">
+<meta property="og:title" content="딜러 안내 | 정원유니어스">
+<meta property="og:description" content="CSO 딜러를 위한 정산·수수료 이슈와 안내 글.">
+<meta property="og:url" content="https://jungwonunius.co.kr/guide.html">
+<meta property="og:image" content="https://jungwonunius.co.kr/assets/09_social_share_1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/00_favicon_64.png">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/board.css">
+</head>
+<body>
+<header><div class="in">
+  <a href="#" data-home="" class="logo"><img src="assets/logo_jw.webp" alt="정원유니어스 로고"><span>정원유니어스<small>JUNGWON UNIUS</small></span></a>
+  <div style="display:flex;align-items:center;gap:30px">
+  <nav class="tnav"><a href="#" data-home="#services">SERVICE</a><a href="#" data-home="#process">PROCESS</a><a href="guide.html" class="on">GUIDE</a><a href="news.html">NEWS</a><a href="#" data-home="#faq">FAQ</a><a href="#" data-home="#contact">CONTACT</a></nav>
+  <button class="burger" id="bg" aria-label="메뉴"><i></i><i></i></button>
+  </div>
+</div></header>
+
+<div class="menu-panel" id="mp">
+  <div class="col"><h6>MENU</h6>
+    <a href="#" data-home="#about"><i>01</i>회사소개</a><a href="#" data-home="#services"><i>02</i>파트너 서비스</a><a href="#" data-home="#process"><i>03</i>정산 프로세스</a><a href="guide.html"><i>04</i>딜러 안내</a><a href="news.html"><i>05</i>CSO 소식</a><a href="#" data-home="#faq"><i>06</i>자주 묻는 질문</a><a href="#" data-home="#contact"><i>07</i>상담 신청</a></div>
+  <div class="side"><b>THE BEST MEDICAL PARTNER</b>경기 김포시 풍무로146번길 26<br>프라미스빌딩 4층 A01호<br>010-6498-0999<br>jungwonunius@naver.com</div>
+</div>
+
+<section class="phead">
+  <div class="ghost">GUIDE</div>
+  <div class="wrap">
+    <div class="eyebrow">Dealer guide</div>
+    <h1>딜러 안내</h1>
+    <p>정산·수수료에서 달라지는 점과, 정원유니어스와 함께하는 방법을 정리했습니다.</p>
+  </div>
+</section>
+
+<section class="board"><div class="wrap">
+  <div class="dsec"><h2>요즘 확인할 것</h2><div class="grid" id="issue"></div></div>
+  <div class="dsec"><h2>처음이라면</h2><div class="grid" id="guide"></div></div>
+</div></section>
+
+<footer><div class="wrap">
+  <div class="row">
+    <div><a href="#" data-home="" class="logo"><img src="assets/logo_jw.webp" alt="" style="width:36px;height:36px;border-radius:9px"><span>정원유니어스(주)<small>JUNGWON UNIUS</small></span></a>
+    <p>경기 김포시 풍무로146번길 26 프라미스빌딩 4층 A01호<br>010-6498-0999 · jungwonunius@naver.com</p></div>
+    <div><p><a href="terms.html">이용약관</a> &nbsp;|&nbsp; <a href="privacy.html">개인정보처리방침</a></p></div>
+  </div>
+  <div class="copy">© 2026 JUNGWON UNIUS. ALL RIGHTS RESERVED.</div>
+</div></footer>
+
+<script src="news/config.js"></script>
+<script src="news/kinds.js"></script>
+<script src="news/store.js"></script>
+<script>
+document.querySelectorAll('[data-home]').forEach(a=>a.href=(window.HOME_URL||'index.html')+(a.dataset.home||''));
+document.getElementById('bg').onclick=()=>document.body.classList.toggle('menu');
+document.querySelectorAll('#mp a').forEach(a=>a.onclick=()=>document.body.classList.remove('menu'));
+document.querySelector('header .logo').addEventListener('click',()=>document.body.classList.remove('menu'));
+const APPLY='<a class="bc apply" href="apply.html"><div class="tx"><time>NEW PARTNER</time><h3>신규 딜러 문의</h3><p>정원유니어스와 함께할 CSO 딜러를 기다립니다. 신청서를 남기시거나 전화·카카오톡으로 연락해 주세요.</p><span class="go">신청하기 <i>›</i></span></div></a>';
+['issue','guide'].forEach(async kind=>{const box=document.getElementById(kind);
+  const first=kind==='guide'?APPLY:'';
+  box.innerHTML=first||'<div class="empty">불러오는 중…</div>';
+  try{const r=await NewsStore.list({page:1,per:40,kind});
+    // 안내 글은 먼저 읽을 순서(등록 번호 큰 것부터)로 온다
+    box.innerHTML=first+(r.items.length||first?r.items.map(Kinds.textCard).join(''):'<div class="empty">준비 중입니다.</div>');
+  }catch(e){box.innerHTML=first+'<div class="empty">글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>'}
+});
+</script>
+</body>
+</html>

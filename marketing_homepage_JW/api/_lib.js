@@ -9,7 +9,7 @@ const SITE = (process.env.SITE_URL || 'https://jungwonunius.co.kr').replace(/\/$
 const SB_URL = 'https://mfbclctzkjdsrrsivlmg.supabase.co';
 const SB_KEY = 'sb_publishable_CKV18Z4BTPr0Z5huTM3d6A_xr07oeBc'; // 공개용 키(읽기 전용)
 const DEF_THUMB = 'assets/news_thumbnail_default.webp';
-const COLS = 'id,date,title,summary,thumb,source,category';
+const COLS = 'id,date,title,summary,thumb,source,category,kind,cta,link,extra_sources';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const jsonLd = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
@@ -34,14 +34,17 @@ async function getPost(id) {
   const p = fix(rows[0]);
   if (!p) return null;
   const d = encodeURIComponent(p.date);
-  const older = `select=${COLS}&published=eq.true&or=(date.lt.${d},and(date.eq.${d},id.lt.${p.id}))&order=date.desc,id.desc&limit=1`;
-  const newer = `select=${COLS}&published=eq.true&or=(date.gt.${d},and(date.eq.${d},id.gt.${p.id}))&order=date.asc,id.asc&limit=1`;
+  const same = byKind((p.kind || 'news') === 'news' ? 'news' : 'dealer');
+  const older = `select=${COLS}&published=eq.true${same}&or=(date.lt.${d},and(date.eq.${d},id.lt.${p.id}))&order=date.desc,id.desc&limit=1`;
+  const newer = `select=${COLS}&published=eq.true${same}&or=(date.gt.${d},and(date.eq.${d},id.gt.${p.id}))&order=date.asc,id.asc&limit=1`;
   const [n, o] = await Promise.all([sb(newer).then((r) => r.json()), sb(older).then((r) => r.json())]);
   return { post: p, prev: fix(n[0] || null), next: fix(o[0] || null) };
 }
 
-async function listPosts(page, per) {
-  const r = await sb(`select=${COLS}&published=eq.true&order=date.desc,id.desc&limit=${per}&offset=${(page - 1) * per}`, { Prefer: 'count=exact' });
+const byKind = (k) => (!k ? '' : k === 'dealer' ? '&kind=in.(issue,guide)' : '&kind=eq.' + k);
+
+async function listPosts(page, per, kind) {
+  const r = await sb(`select=${COLS}&published=eq.true${byKind(kind)}&order=date.desc,id.desc&limit=${per}&offset=${(page - 1) * per}`, { Prefer: 'count=exact' });
   const total = parseInt((r.headers.get('content-range') || '').split('/')[1], 10) || 0;
   return { items: (await r.json()).map(fix), total };
 }
@@ -51,7 +54,7 @@ async function allPostIds() {
 }
 
 /* 화면 뼈대: 홈·게시판과 같은 머리말/메뉴/바닥글. 링크는 모두 사이트 루트 기준이다. */
-function layout({ title, desc, canonical, ogType, ogImage, robots, head, body }) {
+function layout({ title, desc, canonical, ogType, ogImage, robots, head, body, dealer }) {
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -74,14 +77,14 @@ ${head || ''}<link rel="icon" href="/assets/00_favicon_64.png">
 <header><div class="in">
   <a href="/" class="logo"><img src="/assets/logo_jw.webp" alt="정원유니어스 로고"><span>정원유니어스<small>JUNGWON UNIUS</small></span></a>
   <div style="display:flex;align-items:center;gap:30px">
-  <nav class="tnav"><a href="/#services">SERVICE</a><a href="/#process">PROCESS</a><a href="/news.html" class="on">NEWS</a><a href="/#faq">FAQ</a><a href="/#contact">CONTACT</a></nav>
+  <nav class="tnav"><a href="/#services">SERVICE</a><a href="/#process">PROCESS</a><a href="/guide.html"${dealer ? ' class="on"' : ''}>GUIDE</a><a href="/news.html"${dealer ? '' : ' class="on"'}>NEWS</a><a href="/#faq">FAQ</a><a href="/#contact">CONTACT</a></nav>
   <button class="burger" id="bg" aria-label="메뉴"><i></i><i></i></button>
   </div>
 </div></header>
 
 <div class="menu-panel" id="mp">
   <div class="col"><h6>MENU</h6>
-    <a href="/#about"><i>01</i>회사소개</a><a href="/#services"><i>02</i>파트너 서비스</a><a href="/#process"><i>03</i>정산 프로세스</a><a href="/news.html"><i>04</i>CSO 소식</a><a href="/#faq"><i>05</i>자주 묻는 질문</a><a href="/#contact"><i>06</i>상담 신청</a></div>
+    <a href="/#about"><i>01</i>회사소개</a><a href="/#services"><i>02</i>파트너 서비스</a><a href="/#process"><i>03</i>정산 프로세스</a><a href="/guide.html"><i>04</i>딜러 안내</a><a href="/news.html"><i>05</i>CSO 소식</a><a href="/#faq"><i>06</i>자주 묻는 질문</a><a href="/#contact"><i>07</i>상담 신청</a></div>
   <div class="side"><b>THE BEST MEDICAL PARTNER</b>경기 김포시 풍무로146번길 26<br>프라미스빌딩 4층 A01호<br>010-6498-0999<br>jungwonunius@naver.com</div>
 </div>
 
@@ -91,7 +94,7 @@ ${body}
   <div class="row">
     <div><a href="/" class="logo"><img src="/assets/logo_jw.webp" alt="" style="width:36px;height:36px;border-radius:9px"><span>정원유니어스(주)<small>JUNGWON UNIUS</small></span></a>
     <p>경기 김포시 풍무로146번길 26 프라미스빌딩 4층 A01호<br>010-6498-0999 · jungwonunius@naver.com</p></div>
-    <div><p><a href="/terms.html">이용약관</a> &nbsp;|&nbsp; <a href="/privacy.html">개인정보처리방침</a> &nbsp;|&nbsp; <a href="/admin.html" rel="nofollow">관리자</a></p></div>
+    <div><p><a href="/terms.html">이용약관</a> &nbsp;|&nbsp; <a href="/privacy.html">개인정보처리방침</a></p></div>
   </div>
   <div class="copy">© 2026 JUNGWON UNIUS. ALL RIGHTS RESERVED.</div>
 </div></footer>

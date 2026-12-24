@@ -11,7 +11,7 @@ module.exports = async (req, res) => {
   }
   const kst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const newest = posts.length ? posts[0].date : kst;
-  const rows = [entry(`${SITE}/`, kst, 'weekly', '1.0'), entry(`${SITE}/news`, newest, 'daily', '0.8')]
+  const rows = [entry(`${SITE}/`, kst, 'weekly', '1.0'), entry(`${SITE}/news`, newest, 'daily', '0.8'), entry(`${SITE}/guide.html`, kst, 'weekly', '0.8')]
     .concat(posts.map((p) => entry(`${SITE}/news/${p.id}`, p.date, 'monthly', '0.6')));
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');

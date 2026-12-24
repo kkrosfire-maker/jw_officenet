@@ -319,8 +319,11 @@ body.menu .menu-panel{clip-path:circle(150% at calc(100% - 78px) 42px)}
 
 /* floating */
 .fab{position:fixed;right:24px;bottom:24px;z-index:90;display:flex;flex-direction:column;gap:10px}
-.fab a{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:0 10px 26px rgba(0,0,0,.18);font-weight:800;font-size:12px;transition:.25s}
+.fab a{width:67px;height:67px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;box-shadow:0 10px 26px rgba(0,0,0,.22);font-weight:900;font-size:13px;line-height:1;letter-spacing:.02em;transition:.25s}
+.fab a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .fab a:hover{transform:translateY(-4px)}
+.fab .d{background:var(--lime);color:var(--g)}
+@media(max-width:900px){.fab{right:14px;bottom:14px}.fab a{width:56px;height:56px;font-size:11px;gap:3px}.fab a svg{width:18px;height:18px}}
 .fab .k{background:#fee500;color:#191600}.fab .p{background:var(--g);color:var(--lime)}.fab .t{background:#fff;color:var(--g);border:1px solid var(--line)}
 
 /* reveal */
@@ -394,6 +397,19 @@ body.menu .menu-panel{clip-path:circle(150% at calc(100% - 78px) 42px)}
 .more i{width:34px;height:34px;border-radius:50%;background:var(--lime);color:var(--g);display:grid;place-items:center;font-style:normal;font-size:24px;line-height:1;padding-bottom:3px;transition:.3s}
 .more:hover{background:var(--g2)}.more:hover i{transform:translateX(5px)}
 .n small{display:block}
+.n img[src$="news_thumbnail_default.webp"]{object-position:right center}
+.n.issue img.bg{opacity:.3}
+.news.dealer{background:#fff}.news.dealer[hidden]{display:none}
+.n.issue{background:var(--g)}
+.n.issue::after{display:none}
+.n.issue .cover{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;padding:28px 28px 80px;color:#fff}
+.n.issue .cover p{margin-top:14px;font-size:14.5px;line-height:1.75;opacity:.82}
+.n.issue .cover b{margin-top:auto;align-self:flex-start;background:#fee500;color:#191600;border-radius:99px;padding:11px 18px;font-size:13.5px}
+.n.issue .srcs{position:absolute;left:28px;right:28px;bottom:24px;z-index:3;color:rgba(255,255,255,.65)}
+.n.issue .srcs a:hover{color:var(--lime)}
+.srcs{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.srcs a{text-decoration:underline;text-underline-offset:3px;align-self:flex-start}
+@media(max-width:1180px){.n.issue{aspect-ratio:auto;min-height:400px}}
 </style>
 </head>
 <body>
@@ -402,7 +418,7 @@ body.menu .menu-panel{clip-path:circle(150% at calc(100% - 78px) 42px)}
   <div class="in">
     <a href="#top" class="logo"><img src="assets/logo_jw.webp" alt="정원유니어스 로고"><span>정원유니어스<small>JUNGWON UNIUS</small></span></a>
     <div style="display:flex;align-items:center;gap:30px">
-      <nav class="tnav"><a href="#services">SERVICE</a><a href="#process">PROCESS</a><a href="#news">NEWS</a><a href="#faq">FAQ</a><a href="#contact">CONTACT</a></nav>
+      <nav class="tnav"><a href="#services">SERVICE</a><a href="#process">PROCESS</a><a href="guide.html">GUIDE</a><a href="#news">NEWS</a><a href="#faq">FAQ</a><a href="#contact">CONTACT</a></nav>
       <button class="burger" id="bg" aria-label="메뉴"><i></i><i></i></button>
     </div>
   </div>
@@ -410,7 +426,7 @@ body.menu .menu-panel{clip-path:circle(150% at calc(100% - 78px) 42px)}
 
 <div class="menu-panel" id="mp">
   <div class="col"><h6>MENU</h6>
-    <a href="#about"><i>01</i>회사소개</a><a href="#services"><i>02</i>파트너 서비스</a><a href="#process"><i>03</i>정산 프로세스</a><a href="#news"><i>04</i>CSO 소식</a><a href="#faq"><i>05</i>자주 묻는 질문</a><a href="#contact"><i>06</i>상담 신청</a></div>
+    <a href="#about"><i>01</i>회사소개</a><a href="#services"><i>02</i>파트너 서비스</a><a href="#process"><i>03</i>정산 프로세스</a><a href="guide.html"><i>04</i>딜러 안내</a><a href="#news"><i>05</i>CSO 소식</a><a href="#faq"><i>06</i>자주 묻는 질문</a><a href="#contact"><i>07</i>상담 신청</a></div>
   <div class="side"><b>THE BEST MEDICAL PARTNER</b>경기 김포시 풍무로146번길 26<br>프라미스빌딩 4층 A01호<br>010-6498-0999<br>jungwonunius@naver.com</div>
 </div>
 
@@ -492,6 +508,12 @@ body.menu .menu-panel{clip-path:circle(150% at calc(100% - 78px) 42px)}
   </div>
 </div></section>
 
+<!-- DEALER GUIDE: 게시된 딜러 안내 글이 있을 때만 보인다 -->
+<section class="news dealer" id="dealer" data-label="7-1 · 딜러 안내 (GUIDE)" hidden><div class="wrap">
+  <div class="head"><div><div class="eyebrow">Dealer guide</div><h2 class="h2">딜러 안내</h2></div><a href="guide.html" class="more">더보기 <i>›</i></a></div>
+  <div class="nc" id="dc"></div>
+</div></section>
+
 <!-- NEWS -->
 <section class="news" id="news" data-label="8 · CSO 소식 (NEWS)"><div class="wrap">
   <div class="head rv"><div><div class="eyebrow">CSO news</div><h2 class="h2">CSO 업계 소식</h2></div><a href="news.html" class="more">더보기 <i>›</i></a></div>
@@ -538,12 +560,14 @@ new MutationObserver(fix).observe(b,{childList:true,subtree:true});fix()})();</s
 </main>
 
 <div class="fab">
-  <a class="t" href="#top" aria-label="맨 위로">TOP</a>
-  <a class="p" href="tel:01064980999" aria-label="전화">TEL</a>
-  <a class="k" href="https://open.kakao.com/o/sW7nxsai" target="_blank" rel="noopener" aria-label="카카오톡">TALK</a>
+  <a class="d" href="guide.html" aria-label="딜러모집"><span>딜러모집</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="8.5" cy="7.5" r="3.5"/><path d="M19 8v6M16 11h6"/></svg></a>
+  <a class="t" href="#top" aria-label="맨 위로"><span>TOP</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></a>
+  <a class="p" href="tel:01064980999" aria-label="전화"><span>TEL</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></a>
+  <a class="k" href="https://open.kakao.com/o/sW7nxsai" target="_blank" rel="noopener" aria-label="카카오톡"><span>TALK</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C6.5 4 2 7.4 2 11.6c0 2.7 1.9 5.1 4.7 6.4L5.8 21.5l4-2.6c.7.1 1.4.2 2.2.2 5.5 0 10-3.4 10-7.5S17.5 4 12 4z"/></svg></a>
 </div>
 
 <script src="news/config.js"></script>
+<script src="news/kinds.js"></script>
 <script src="news/store.js"></script>
 <script>
 // ticker
@@ -596,12 +620,46 @@ go(0);
 (function tick(now){const dt=Math.min(now-last,100);last=now;if(vis&&!paused){el+=dt;const p=Math.min(el/T,1);dots[i].firstChild.style.width=p*100+'%';if(p>=1)go(i+1)}requestAnimationFrame(tick)})(performance.now());
 })();
 
-// news (NewsStore 의 최신 3개)
-(async function(){const nc=document.getElementById('nc');
+// 딜러 안내(안내 글 1 + 이슈 2)와 CSO 소식(업계 뉴스 3)
+(async function(){
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-try{const ps=await NewsStore.latest(3);
-nc.innerHTML=ps.length?ps.map(p=>'<a class="n" href="news_view.html?id='+p.id+'"><img loading="lazy" decoding="async" src="'+esc(p.thumb)+'" alt=""><div><small>'+esc((p.date||'').replace(/-/g,'.'))+'</small><h5>'+esc(p.title)+'</h5></div></a>').join(''):'<p style="color:var(--mute)">등록된 소식이 없습니다.</p>';
+const day=p=>esc((p.date||'').replace(/-/g,'.'));
+const pick=(kind,per)=>NewsStore.list({page:1,per,kind}).then(r=>r.items);
+const textCard=p=>'<article class="n issue">'+(Kinds.image(p)?'<img class="bg" loading="lazy" src="'+esc(Kinds.image(p))+'" alt="">':'')+'<a class="cover" href="news_view.html?id='+p.id+'"><small>'+day(p)+' · '+(Kinds.kind(p)==='issue'?'정산·수수료 이슈':'안내 글')+'</small><h5>'+esc(p.title)+'</h5><p>'+esc(p.summary)+'</p><b>자세히 보기 ›</b></a>'+Kinds.sourceLinks(p)+'</article>';
+pick('guide',3).then(g=>pick('issue',3).then(i=>{const ps=g.slice(0,1).concat(i.slice(0,2),g.slice(1),i.slice(2)).slice(0,3);
+if(ps.length){document.getElementById('dc').innerHTML=ps.map(textCard).join('');document.getElementById('dealer').hidden=false}})).catch(()=>{});
+const nc=document.getElementById('nc');
+try{const ps=await pick('news',3);
+nc.innerHTML=ps.length?ps.map(p=>'<a class="n" href="news_view.html?id='+p.id+'"><img loading="lazy" decoding="async" src="'+esc(p.thumb)+'" alt=""><div><small>'+day(p)+'</small><h5>'+esc(p.title)+'</h5></div></a>').join(''):'<p style="color:var(--mute)">등록된 소식이 없습니다.</p>';
 }catch(e){nc.innerHTML='<p style="color:var(--mute)">소식을 불러오지 못했습니다.</p>'}
+})();
+</script>
+<!-- 딜러 모집 팝업 배너: 그림을 누르면 신청 화면. '1주일 동안 보지 않기'는 이 브라우저에 기록 -->
+<style>
+.pop{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:20px}
+.pop[hidden]{display:none}
+.pop .box{display:flex;flex-direction:column;width:min(480px,100%,calc((100vh - 100px) * .742));background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 70px rgba(0,0,0,.4)}
+.pop img{display:block;width:100%;height:auto}
+.pop .bar{display:flex;border-top:1px solid #e3e9e4}
+.pop .bar button{flex:1;border:0;background:#fff;font:inherit;font-size:14.5px;font-weight:700;color:#0d1a14;padding:17px 8px;cursor:pointer}
+.pop .bar button+button{background:#003C24;color:#fff}
+</style>
+<div class="pop" id="pop" role="dialog" aria-modal="true" aria-label="신입 딜러 모집" hidden>
+  <div class="box">
+    <a href="apply.html"><img src="assets/banner/recruit_261224.jpg" width="900" height="1213" alt="신입 딜러 모집. 정원유니어스는 당신을 필요로 합니다. 누르면 신청 화면으로 이동합니다."></a>
+    <div class="bar"><button type="button" id="popWeek">1주일 동안 보지 않기</button><button type="button" id="popClose">닫기</button></div>
+  </div>
+</div>
+<script>
+(function(){const pop=document.getElementById('pop'),KEY='jw_pop_hide_until';
+let until=0;try{until=+localStorage.getItem(KEY)||0}catch(_){}
+if(Date.now()<until)return;
+const close=()=>{pop.hidden=true};
+pop.hidden=false;
+document.getElementById('popClose').onclick=close;
+document.getElementById('popWeek').onclick=()=>{try{localStorage.setItem(KEY,Date.now()+7*864e5)}catch(_){}close()};
+pop.onclick=e=>{if(e.target===pop)close()};
+addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 })();
 </script>
 </body>

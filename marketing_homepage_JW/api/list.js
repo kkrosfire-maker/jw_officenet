@@ -8,9 +8,9 @@ module.exports = async (req, res) => {
   let page = Math.max(parseInt(q.get('page'), 10) || 1, 1);
   let r;
   try {
-    r = await listPosts(page, PER);
+    r = await listPosts(page, PER, 'news');
     const pages = Math.max(1, Math.ceil(r.total / PER));
-    if (page > pages) { page = pages; r = await listPosts(page, PER); }
+    if (page > pages) { page = pages; r = await listPosts(page, PER, 'news'); }
   } catch (e) {
     return send(res, 503, layout({ title: '잠시 후 다시 시도해 주세요 | 정원유니어스', desc: '게시글을 불러오지 못했습니다.', robots: 'noindex',
       body: '<main class="view"><div class="wrap"><h1>게시글을 불러오지 못했습니다.</h1><p>잠시 후 다시 시도해 주세요.</p></div></main>' }), 'no-store');

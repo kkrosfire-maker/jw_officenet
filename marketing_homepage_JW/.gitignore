@@ -2,3 +2,4 @@
 .env*
 
 supabase_db_password.txt
+node_modules/

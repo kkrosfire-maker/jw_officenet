@@ -1,4 +1,7 @@
 {
+  "redirects": [
+    { "source": "/:old(index_.*)", "destination": "/", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/favicon.ico", "destination": "/assets/00_favicon_64.png" },
     { "source": "/news/:id(\\d+)", "destination": "/api/article?id=:id" },

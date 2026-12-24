@@ -21,7 +21,7 @@ button{font:inherit;cursor:pointer}
 .card{background:#fff;border:1px solid var(--line);border-radius:22px;padding:28px}
 .card h2{font-size:18px;letter-spacing:-.03em;margin-bottom:18px}
 label{display:block;font-size:13px;font-weight:700;margin:14px 0 6px;color:#27332c}
-input[type=text],input[type=email],input[type=date],input[type=password],textarea{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 14px;font:inherit;font-size:15px;background:#fff;transition:.2s}
+input[type=text],input[type=email],input[type=date],input[type=password],textarea,select{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 14px;font:inherit;font-size:15px;background:#fff;transition:.2s}
 input:focus,textarea:focus{outline:0;border-color:var(--g)}
 textarea{resize:vertical;min-height:90px}
 .hint{font-size:12px;color:var(--mute);margin-top:4px}
@@ -80,6 +80,7 @@ textarea{resize:vertical;min-height:90px}
 <div class="wrap" id="app" style="display:none">
   <form class="card" id="f">
     <h2 id="ft">새 글 등록</h2>
+    <label>글 종류</label><select id="kind"><option value="news">업계 뉴스</option><option value="issue">이슈 카드 (딜러 안내)</option><option value="guide">안내 글 (딜러 안내)</option></select>
     <label>제목 *</label><input type="text" id="title" maxlength="200" required>
     <label>날짜 *</label><input type="date" id="date" required>
     <label>썸네일 이미지</label>
@@ -89,21 +90,26 @@ textarea{resize:vertical;min-height:90px}
     <label>썸네일 이미지 프롬프트 (제목·요약으로 자동 생성)</label><textarea id="gprompt" readonly style="min-height:190px;background:var(--bg);font-size:13px"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn sub" id="copyp" type="button">프롬프트 복사</button></div>
     <div class="hint">ChatGPT에 붙여넣어 이미지를 만든 뒤, 위 썸네일 칸에 끌어다 놓으세요.</div>
+    <label>본문 (안내 글: 전문 / 이슈 카드: 내 상황 점검 항목)</label><textarea id="body" maxlength="20000" style="min-height:220px"></textarea>
+    <label>버튼 문구 (비우면 "카카오톡으로 상담하기")</label><input type="text" id="cta" maxlength="60">
     <label>출처 (매체명, 선택)</label><input type="text" id="source" placeholder="예: 약사공론">
     <label>원문 링크 (선택)</label><input type="text" id="link" placeholder="https://...">
     <div class="row" style="margin-top:8px"><button class="btn sub" id="ogb" type="button">원문에서 이미지 가져오기</button></div>
     <div class="hint">원문 기사의 대표 이미지를 썸네일로 가져옵니다. 저작권은 직접 확인해 주세요.</div>
-    <label class="chk"><input type="checkbox" id="pub" checked> 바로 공개</label>
+    <label>추가 출처 (한 줄에 하나: 이름 | 주소)</label><textarea id="extra" style="min-height:60px"></textarea>
+    <label class="chk"><input type="checkbox" id="pub" checked> 게시 (끄면 임시저장)</label>
     <div class="row"><button class="btn" id="save" type="submit">등록하기</button><button class="btn sub" id="cancel" type="button" style="display:none">수정 취소</button></div>
   </form>
 
   <div>
+  <div class="card list" style="margin-bottom:28px"><h2>신규 딜러 문의 <span id="icnt"></span></h2>
+    <div id="inqs"></div></div>
   <div class="card" id="cand"><h2>기사 후보 <small style="font-weight:600;color:var(--mute);font-size:13px">관련도 60점 이상 · 점수순</small></h2>
     <div class="row" style="margin:-6px 0 8px"><button class="btn sub" id="candBtn" type="button" style="flex:none;padding:8px 20px;font-size:13px">후보 새로고침</button></div>
     <p class="hint" id="candMsg"></p>
     <div id="cands" class="cands"></div></div>
   <div class="card list" style="margin-top:28px"><h2>글 목록 <span id="cnt" style="color:var(--g3)"></span></h2>
-    <div class="tabs"><button class="on" data-f="all">전체</button><button data-f="draft">검토 대기</button></div>
+    <div class="tabs"><button class="on" data-f="all">전체</button><button data-f="draft">임시저장</button></div>
     <div id="items"></div></div>
   </div>
 </div>
@@ -121,11 +127,17 @@ let posts=[],editId=null,thumbBlob=null,filter='all',thumbTarget=null,cands=null
 const isTemp=p=>!!p.thumb&&p.thumb.indexOf('/storage/v1/object/public/news-thumbs/')<0&&p.thumb!==DEF;
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function toast(m,err){const t=$('toast');t.textContent=m;t.className='toast on'+(err?' err':'');clearTimeout(toast._t);toast._t=setTimeout(()=>t.className='toast',2800)}
-const fields=()=>({title:$('title').value.trim(),date:$('date').value,summary:$('summary').value.trim(),source:$('source').value.trim(),link:$('link').value.trim(),published:$('pub').checked});
+const extraList=()=>$('extra').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.lastIndexOf('|');return{name:i<0?'':l.slice(0,i).trim(),url:l.slice(i+1).trim()}});
+// 빈칸 표시([ ], [입력 필요])가 남은 글은 게시할 수 없다
+const hasBlank=p=>/\[\s*\]|\[입력 필요\]/.test([p.title,p.summary,p.body,p.cta].join(' '));
+const BLANK_MSG='[ ] 또는 [입력 필요] 표시가 남아 있어 게시할 수 없습니다. 임시저장만 가능합니다.';
+const fields=()=>({kind:$('kind').value,body:$('body').value.trim(),cta:$('cta').value.trim(),extra_sources:extraList(),title:$('title').value.trim(),date:$('date').value,summary:$('summary').value.trim(),source:$('source').value.trim(),link:$('link').value.trim(),published:$('pub').checked});
 function check(d){
   if(!d.title||d.title.length>200)return'제목은 1~200자로 입력해 주세요.';
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d.date))return'날짜를 입력해 주세요.';
   if(d.summary.length>500)return'요약은 500자 이내로 입력해 주세요.';
+  if(d.extra_sources.some(s=>!/^https?:\/\//i.test(s.url)))return'추가 출처의 주소는 http:// 또는 https:// 로 시작해야 합니다.';
+  if(d.published&&hasBlank(d))return BLANK_MSG;
   if(d.link&&!/^https?:\/\//i.test(d.link))return'원문 링크는 http:// 또는 https:// 로 시작해야 합니다.';
   return''}
 function toBlob(file){return new Promise((ok,no)=>{const rd=new FileReader();rd.onerror=no;rd.onload=()=>{const im=new Image();im.onerror=no;im.onload=()=>{
@@ -137,7 +149,7 @@ const uploadThumb=blob=>NewsAuth.upload(Date.now()+'_'+Math.random().toString(36
 async function enter(){
   if(!NewsAuth.hasSession()){show(false);return}
   if(!(await NewsAuth.isAdmin())){NewsAuth.signOut();show(false,'관리자 권한이 없는 계정이거나 로그인이 만료되었습니다.');return}
-  show(true);reset();await load();loadCands()}
+  show(true);reset();await load();loadInquiries();loadCands()}
 function show(ok,msg){
   $('login').style.display=ok?'none':'';$('app').style.display=ok?'':'none';$('out').style.display=ok?'':'none';
   $('who').textContent=ok?NewsAuth.email():'';if(msg)$('lmsg').textContent=msg;if(!ok)$(($('em').value?'pw':'em')).focus()}
@@ -148,15 +160,26 @@ $('lf').onsubmit=async e=>{e.preventDefault();$('lb').disabled=true;$('lmsg').te
   catch(err){$('lmsg').textContent=err.message}finally{$('lb').disabled=false}};
 $('out').onclick=e=>{e.preventDefault();NewsAuth.signOut();show(false)};
 
+// ---- 신규 딜러 문의
+let inqs=[];
+async function loadInquiries(){
+  try{inqs=await NewsAuth.rest('GET','inquiries?select=*&order=checked.asc,id.desc&limit=100')||[]}catch(err){$('inqs').innerHTML='<p class="hint">'+esc(err.message)+'</p>';return}
+  const n=inqs.filter(q=>!q.checked).length;$('icnt').innerHTML=n?'<span class="bdg rv">확인 전 '+n+'</span>':'';
+  $('inqs').innerHTML=inqs.length?inqs.map(q=>`<div style="padding:14px 0;border-top:1px solid var(--line);opacity:${q.checked?.55:1}"><b>${esc(q.name)} · <a href="tel:${esc(q.phone)}">${esc(q.phone)}</a></b><small style="color:var(--mute)">${esc(new Date(q.created_at).toLocaleString('ko-KR'))} · ${esc(q.status)}${q.region?' · '+esc(q.region):''}</small>${q.message?'<p style="white-space:pre-wrap;font-size:14px;margin:6px 0">'+esc(q.message)+'</p>':''}<div class="acts" style="justify-content:flex-start;margin-top:8px"><button data-ok="${q.id}">${q.checked?'확인 전으로':'연락 완료'}</button><button class="del" data-rm="${q.id}">삭제</button></div></div>`).join(''):'<p class="hint">아직 문의가 없습니다.</p>'}
+$('inqs').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const q=inqs.find(x=>x.id==(b.dataset.ok||b.dataset.rm));if(!q)return;
+  if(b.dataset.rm&&!confirm(q.name+' 님의 문의를 삭제할까요? 되돌릴 수 없습니다.'))return;
+  try{if(b.dataset.ok)await NewsAuth.rest('PATCH','inquiries?id=eq.'+q.id,{checked:!q.checked});else await NewsAuth.rest('DELETE','inquiries?id=eq.'+q.id);await loadInquiries()}catch(err){toast(err.message,1)}};
+setInterval(()=>{if($('app').style.display!=='none')loadInquiries()},60000);
+
 // ---- 목록
 async function load(){
   try{posts=await NewsAuth.rest('GET','posts?select=*&order=date.desc,id.desc')||[]}catch(err){toast(err.message,1);posts=[]}
   const drafts=posts.filter(p=>!p.published).length,tc=posts.filter(isTemp).length;
-  $('cnt').innerHTML='('+posts.length+')'+(drafts?' <span class="bdg rv" style="margin-left:6px">검토 대기 '+drafts+'</span>':'')+(tc?' <span class="tmp" style="margin-left:6px">임시 이미지 '+tc+'개</span>':'');
+  $('cnt').innerHTML='('+posts.length+')'+(drafts?' <span class="bdg rv" style="margin-left:6px">임시저장 '+drafts+'</span>':'')+(tc?' <span class="tmp" style="margin-left:6px">임시 이미지 '+tc+'개</span>':'');
   draw();drawCands()}
 function draw(){
   const list=posts.filter(p=>filter==='all'||!p.published);
-  $('items').innerHTML=list.length?list.map(p=>`<div class="it" data-id="${p.id}"><img src="${esc(p.thumb||DEF)}" alt=""><div><b class="ttl" data-e="${p.id}" title="클릭하면 수정">${esc(p.title)}</b><small>${esc(p.date)}${p.source?' · '+esc(p.source):''}${p.score!=null?' · 관련도 '+p.score:''}</small>${p.published?'':'<span class="bdg rv">검토 대기</span>'}${p.auto?'<span class="bdg au">자동</span>':''}${isTemp(p)?'<span class="tmp">임시 이미지</span>':''}</div><div class="acts"><button class="pub${p.published?' off':''}" data-p="${p.id}">${p.published?'비공개로':'공개하기'}</button>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer"><button type="button">원문</button></a>`:''}<button data-c="${p.id}" title="ChatGPT에 붙여넣을 이미지 생성 문구를 복사합니다">프롬프트 복사</button><button data-t="${p.id}">썸네일 교체</button>${p.link?`<button data-o="${p.id}" title="원문 기사의 대표 이미지를 썸네일로 가져옵니다">원문 이미지</button>`:''}<button class="del" data-d="${p.id}">삭제</button></div></div>`).join(''):'<p style="color:var(--mute);padding:20px 0">'+(filter==='draft'?'검토 대기 중인 글이 없습니다.':'등록된 글이 없습니다.')+'</p>'}
+  $('items').innerHTML=list.length?list.map(p=>`<div class="it" data-id="${p.id}"><img src="${esc(p.thumb||DEF)}" alt=""><div><b class="ttl" data-e="${p.id}" title="클릭하면 수정">${esc(p.title)}</b><small>${p.kind==='issue'?'이슈 카드 · ':p.kind==='guide'?'안내 글 · ':''}${esc(p.date)}${p.source?' · '+esc(p.source):''}${p.score!=null?' · 관련도 '+p.score:''}</small>${p.published?'':'<span class="bdg rv">임시저장</span>'}${p.auto?'<span class="bdg au">자동</span>':''}${isTemp(p)?'<span class="tmp">임시 이미지</span>':''}</div><div class="acts"><button class="pub${p.published?' off':''}" data-p="${p.id}">${p.published?'비공개로':'공개하기'}</button>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer"><button type="button">원문</button></a>`:''}<button data-c="${p.id}" title="ChatGPT에 붙여넣을 이미지 생성 문구를 복사합니다">프롬프트 복사</button><button data-t="${p.id}">썸네일 교체</button>${p.link?`<button data-o="${p.id}" title="원문 기사의 대표 이미지를 썸네일로 가져옵니다">원문 이미지</button>`:''}<button class="del" data-d="${p.id}">삭제</button></div></div>`).join(''):'<p style="color:var(--mute);padding:20px 0">'+(filter==='draft'?'임시저장 글이 없습니다.':'등록된 글이 없습니다.')+'</p>'}
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));draw()};
 
 // ---- 폼
@@ -174,8 +197,8 @@ $('f').onsubmit=async e=>{e.preventDefault();const d=fields(),m=check(d);if(m)re
     if(!editId&&candInfo&&d.link===candInfo.src_key)Object.assign(d,candInfo);
     if(thumbBlob){d.thumb=await uploadThumb(thumbBlob);if(cur)await NewsAuth.removeFile(cur.thumb)}
     else if(!cur)d.thumb=DEF;
-    if(editId)await NewsAuth.rest('PATCH','posts?id=eq.'+editId,d);else await NewsAuth.rest('POST','posts',{...d,body:''});
-    toast(editId?'수정되었습니다.':(d.published?'등록되었습니다.':'비공개(검토 대기)로 저장되었습니다.'));reset();await load()
+    if(editId)await NewsAuth.rest('PATCH','posts?id=eq.'+editId,d);else await NewsAuth.rest('POST','posts',d);
+    toast(editId?'수정되었습니다.':(d.published?'등록되었습니다.':'임시저장했습니다.'));reset();await load()
   }catch(err){toast(err.message,1)}finally{$('save').disabled=false}};
 // ---- 원문 링크의 대표 이미지 가져오기 (서버 함수 /api/og-image 가 대신 내려받는다. 로컬 화면에서는 배포 주소로 부른다)
 const OG_API=/^(127\.0\.0\.1|localhost)$/.test(location.hostname)?'https://jungwonunius.co.kr':'';
@@ -265,6 +288,7 @@ addEventListener('paste',async e=>{
   e.preventDefault();if(await setFormThumb(f,'붙여넣은 이미지 (다른 이미지로 바꾸려면 클릭)')){toast('붙여넣은 이미지를 썸네일로 넣었습니다.');scrollTo({top:0,behavior:'smooth'})}});
 
 function startEdit(id){const p=posts.find(x=>x.id==id);if(!p)return;editId=p.id;thumbBlob=null;candInfo=null;
+    $('kind').value=p.kind||'news';$('body').value=p.body||'';$('cta').value=p.cta||'';$('extra').value=(p.extra_sources||[]).map(s=>(s.name?s.name+' | ':'')+s.url).join('\n');
     $('title').value=p.title;$('date').value=p.date;$('summary').value=p.summary||'';$('source').value=p.source||'';$('link').value=p.link||'';$('pub').checked=!!p.published;
     $('prev').src=p.thumb||DEF;$('drop').classList.add('has');$('dropTx').textContent='이미지를 바꾸려면 클릭 (안 바꾸면 그대로)';
     refreshPrompt();$('ft').textContent='글 수정 (#'+p.id+')';$('save').textContent='수정 저장';$('cancel').style.display='';scrollTo({top:0,behavior:'smooth'});}
@@ -275,7 +299,7 @@ $('items').onclick=async e=>{const t=e.target.closest('.ttl');if(t){startEdit(t.
   if(b.dataset.t){thumbTarget=b.dataset.t;$('tfile').click();return}
   if(b.dataset.p){const p=posts.find(x=>x.id==b.dataset.p);
     // 자동 등록 글은 '저장한 날'이 아니라 '공개한 날'로 보이도록, 공개하는 순간 날짜를 오늘로 바꾼다(비공개로 돌릴 때는 그대로)
-    const pubNow=!p.published,patch={published:pubNow};if(pubNow&&p.auto)patch.date=today();
+    const pubNow=!p.published,patch={published:pubNow};if(pubNow&&hasBlank(p)){toast(BLANK_MSG,1);return}if(pubNow&&p.auto)patch.date=today();
     try{await NewsAuth.rest('PATCH','posts?id=eq.'+p.id,patch);toast(p.published?'비공개로 바꿨습니다.':(patch.date?'공개했습니다. (날짜: '+patch.date.replace(/-/g,'.')+')':'공개했습니다.'));await load()}catch(err){toast(err.message,1)}return}
   if(b.dataset.d){const p=posts.find(x=>x.id==b.dataset.d);if(!confirm('“'+p.title+'” 글을 삭제할까요?'))return;
     // 삭제한 글이 자동 등록으로 다시 올라오지 않도록 원문 링크·제목을 먼저 기록해 둔다(이미 있으면 무시)

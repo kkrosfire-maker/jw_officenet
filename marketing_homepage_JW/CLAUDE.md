@@ -17,7 +17,11 @@
 
 - 데이터: `news/posts.json`(원본) → `news/posts.js`(`window.POSTS`, 화면이 읽음). 둘 다 `admin_server.py`가 같이 갱신하므로 **직접 수정하지 말 것**(수정했다면 `python admin_server.py --build`).
 - 화면: `news.html`(목록, 4열·12개/페이지·페이지네이션), `news_view.html?id=`(상세), 홈 8번 섹션은 최신 3개 + `더보기 ›`→`news.html`.
-- 홈 파일명은 버전마다 바뀌므로 `news/config.js`의 `HOME_URL`을 새 홈 파일명으로 **매번 같이 갱신**한다 (`open_site.bat`도).
+- 홈은 `index.html` 하나다(2026-12-24). `HOME_URL`은 `/`이고 옛 `index_*` 주소는 `vercel.json` redirects가 `/`로 넘긴다.
+- 글 종류(`kind`: issue/guide/news), 버튼 문구(`cta`), 추가 출처(`extra_sources`)는 `news/supabase_261224.sql`로 추가. 공용 코드 `news/kinds.js`를 화면과 `api/`가 같이 쓴다. 임시저장은 `published=false`.
+- 딜러 모집 글(issue·guide)은 `guide.html`(딜러 안내)과 홈 7-1 영역, 업계 뉴스만 `news.html`·`/news`. 딜러 카드는 카카오톡으로 바로 보내지 않고 상세 글 → 하단 상담 버튼(2026-12-24 사용자 결정, 개편안 3장의 "카드 클릭 → 카카오톡"보다 우선).
+- 신규 딜러 문의: `apply.html` → `api/apply.js`가 Supabase `inquiries` 표에 저장(`news/supabase_inquiries.sql`, 방문자는 넣기만). 관리자 화면에서 `연락 완료`/삭제, PC 알림은 `../tools_dealer_inquiry_alert/alert.pyw`(시작프로그램 등록, 미확인 1시간마다). 수집 항목을 바꾸면 `privacy.html`도 같이 고칠 것.
+- `partner_draft.html`(파트너 모집 초안)은 `[입력 필요]`가 남아 있는 동안 배포 제외 상태로 둔다.
 - 관리자: `admin_start.bat` 더블클릭 → `http://127.0.0.1:8787/admin.html` (등록/수정/삭제, 썸네일은 `assets/news/`에 저장). 포트 **8765는 tools_program_board 서버가 사용 중이라 쓰면 안 됨**(8787 사용). Windows에서 `allow_reuse_address`를 켜면 포트가 겹쳐 열리니 끈 채로 둘 것.
 - 썸네일: 등록 시 올린 이미지를 그대로 사용(표시는 4:3 크롭). 파일명은 `assets/news/<id>_<시각>.jpg`(교체할 때마다 새 이름 → 캐시 방지, 이전 파일 삭제). `assets/news_thumbnail_0*.jpg`로 시작하는 기존 3개 글은 **임시 이미지**이며, 관리자 목록의 `썸네일 교체` 버튼으로 바꾼다(관리자에서 올린 이미지가 아니면 `임시 이미지` 배지가 뜸).
 - 한계: 이 구조는 **내 PC에서만** 글이 저장된다. 실제 웹 호스팅에 올리면 관리자 업로드는 동작하지 않으므로 별도 백엔드/서비스가 필요하다.
@@ -34,6 +38,6 @@
 
 ## 자동 등록(2026-11-17 변경)
 
-- GitHub Actions `daily-news`(매일 07:00 KST)가 `news_auto/auto_post.py`로 CSO 기사 1건을 **원문 대표 이미지와 함께 바로 공개** 상태로 등록한다(예전엔 검토 대기). 이미지는 `news_auto/og_image.py`가 구글 뉴스 중계 주소를 실제 기사 주소로 풀어 가져오고 Pillow로 1000px JPEG로 줄여 Storage에 올린다. 못 가져오면 기본 썸네일.
+- GitHub Actions `daily-news`(매일 07:00 KST)가 `news_auto/auto_post.py`로 CSO 기사 1건을 **자체 기본 썸네일로 바로 공개** 등록한다(2026-12-24 변경: 언론사 사진은 사용 허락 문제로 가져오지 않음). `news_auto/og_image.py`는 더 이상 자동 등록에서 쓰지 않는다. 커밋·push 해야 Actions 에 반영된다.
 - 구글 뉴스 주소 풀이 로직은 `api/_og.js`(관리자 버튼)와 `og_image.py`(자동 등록) 두 곳에 같은 방식으로 있다. 한쪽을 고치면 다른 쪽도 확인할 것.
 - 관리자 `기사 후보` 패널(2026-11-17): `api/candidates.js`(관리자 전용)가 후보 사이트 API에서 60점 이상 기사를 가져오고, `admin.html`에서 `이 기사 올리기`를 누르면 폼에 채워 직접 등록한다. 등록 시 `src_key`(원문 링크)·점수·분류가 같이 저장돼 자동 등록과 중복되지 않는다.
