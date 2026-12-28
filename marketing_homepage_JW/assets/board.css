@@ -112,6 +112,7 @@ footer .copy{margin-top:40px;padding-top:24px;border-top:1px solid rgba(255,255,
 .srcs{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute)}
 .srcs a{text-decoration:underline;text-underline-offset:3px;align-self:flex-start}.srcs a:hover{color:var(--g)}
 .view .srcs{margin-top:36px;font-size:14px}
+.origs{display:flex;flex-wrap:wrap;gap:12px;margin-top:36px}.origs .btn-orig{margin-top:0}.view .sec+.origs{margin-top:0}
 .kcta{margin-top:44px}
 .view .sec{font-size:21px;font-weight:800;letter-spacing:-.03em;color:var(--g);margin:40px 0 12px}
 .view .sec+.srcs{margin-top:0}

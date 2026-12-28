@@ -20,6 +20,11 @@
     var s = sources(p);
     return s.length ? '<div class="srcs">' + s.map(function (x) { return '<a href="' + esc(x.url) + '"' + NEW_TAB + '>출처: ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '';
   }
+  // 상세 글의 원문 버튼(카드 목록은 위의 작은 글자 링크를 그대로 쓴다)
+  function originButtons(p) {
+    var s = sources(p);
+    return s.length ? '<div class="origs">' + s.map(function (x) { return '<a class="btn-orig" href="' + esc(x.url) + '"' + NEW_TAB + '>원문 보기 · ' + esc(x.name) + ' <i>›</i></a>'; }).join('') + '</div>' : '';
+  }
   // 따로 만든 이미지가 있을 때만 보여준다(기본 썸네일이면 글자 카드)
   var image = function (p) { return p.thumb && p.thumb.indexOf('news_thumbnail_default') < 0 ? p.thumb : ''; };
   var src = function (u) { return /^https?:/i.test(u) ? u : '/' + u.replace(/^\//, ''); };
@@ -37,9 +42,9 @@
     if (kind(p) === 'issue') {
       return hero + '<h2 class="sec">무슨 일인가</h2><div class="body">' + esc(sum) + '</div>' +
         (body ? '<h2 class="sec">내 상황 점검</h2><div class="body">' + esc(body) + '</div>' : '') +
-        (sources(p).length ? '<h2 class="sec">출처</h2>' : '') + sourceLinks(p);
+        (sources(p).length ? '<h2 class="sec">출처</h2>' : '') + originButtons(p);
     }
-    return hero + '<div class="body">' + esc(body || sum) + '</div>' + sourceLinks(p); // 안내 글
+    return hero + '<div class="body">' + esc(body || sum) + '</div>' + originButtons(p); // 안내 글
   }
   function ctaButton(p) {
     return '<div class="kcta"><a href="' + KAKAO + '"' + NEW_TAB + '>' + esc(cta(p)) + '</a></div>';
