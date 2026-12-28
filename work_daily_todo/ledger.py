@@ -310,7 +310,7 @@ class Ledger:
                 if nxt < today_d:  # 한동안 앱을 안 켰으면 지난 회차들은 건너뛴다
                     nxt = occ_on_or_before(rule, today_d)
                 self.tasks.append({"id": uuid.uuid4().hex[:10], "text": t["text"], "date": nxt.isoformat(), "created_at": self.now().isoformat(),
-                                   "done_at": None, "note": "", "parent": None, "due": nxt.isoformat(), "repeat": rule})
+                                   "done_at": None, "note": t.get("note", ""), "parent": None, "due": nxt.isoformat(), "repeat": rule})
                 t["repeat"] = None
                 t["archived"] = True
                 changed = True
